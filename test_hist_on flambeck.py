@@ -1,11 +1,10 @@
 ##
 from utils import yaml_to_dict_parser
-from tifffile import imread
 import matplotlib.pyplot as plt
 import numpy as np
-from test_reading_ckpt import load_pretrained_maskrcnn_model, plot_annotations
 from tifffile import imread
-from inference import match_rgb_histogram_with_exclusions, collect_preds
+from load_pretrained import load_pretrained_maskrcnn_model
+from inference import match_rgb_histogram_with_exclusions, collect_preds, plot_annotations
 import torchvision.transforms.functional as F
 from torchvision.transforms import Normalize
 import torch
