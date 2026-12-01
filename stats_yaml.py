@@ -103,4 +103,4 @@ for exp_name, exp_metrics in metrics.items():
 
 print(combined_metrics)
 ##
-write_dict_to_yaml("statistics/combined_stats.yaml", combined_metrics)
+write_dict_to_yaml("archive/statistics/combined_stats.yaml", combined_metrics)

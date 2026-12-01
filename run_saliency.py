@@ -218,7 +218,7 @@ for i, bbox in enumerate(ref_bb):
     axs[i].set_title(f"detection #{i+1}")
     axs[i].axis("off")
 
-save_path = "/home/jazib/projects/LoRA4TCD/saliency"
+save_path = "/archive/saliency"
 # plt.savefig(os.path.join(save_path, "1.png"))
 plt.show()
 ##

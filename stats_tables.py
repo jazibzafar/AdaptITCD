@@ -7,7 +7,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 
-combined_stats = yaml_to_dict_parser("./statistics/combined_stats.yaml")
+combined_stats = yaml_to_dict_parser("archive/statistics/combined_stats.yaml")
 
 ##
 print(f"{combined_stats['convnext_frozen_full']['bbox_map_50'][0]:.1f} ± {combined_stats['convnext_frozen_full']['bbox_map_50'][1]:.2f}")

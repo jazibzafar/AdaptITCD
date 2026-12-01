@@ -546,17 +546,17 @@ def plot_annotations(image, annotations):
     plt.show()
 
 
-path_ckpt = "/home/jazib/projects/savedmodels/s1_convnext_lora_full"
-model = load_pretrained_maskrcnn_model(path_ckpt)
-
-# data_path = "/home/jazib/projects/data/oam-tcd-3-test-imgs/"
-data_path = "/home/jazib/projects/data/MarieFlambeck/tiles/"
-# dataset = MinimalPredictTifDataset(data_path)
-loader = create_predict_loader(data_path, batch_size=1, num_workers=1, oam_normalization=False)
-##
-ex = next(iter(loader))
-##
-imgs, meta = ex
+# path_ckpt = "/home/jazib/projects/savedmodels/s1_convnext_lora_full"
+# model = load_pretrained_maskrcnn_model(path_ckpt)
+#
+# # data_path = "/home/jazib/projects/data/oam-tcd-3-test-imgs/"
+# data_path = "/home/jazib/projects/data/MarieFlambeck/tiles/"
+# # dataset = MinimalPredictTifDataset(data_path)
+# loader = create_predict_loader(data_path, batch_size=1, num_workers=1, oam_normalization=False)
+# ##
+# ex = next(iter(loader))
+# ##
+# imgs, meta = ex
 ##
 def match_histogram_to_reference(target_image, ref_hist):
     """
@@ -606,25 +606,25 @@ def match_color_histogram(target_rgb, ref_hists):
     return np.stack(matched_channels, axis=-1)
 
 
-img_np = imgs[0].detach().cpu().permute(1,2,0).numpy()
+# img_np = imgs[0].detach().cpu().permute(1,2,0).numpy()
 
 ##
 from utils import yaml_to_dict_parser
 
-hist_dict = yaml_to_dict_parser("./preds/oam_biome_aligned_4_5_aligned_histcdf.yaml")
-h_red, h_green, h_blue = hist_dict["hist"]["red"], hist_dict["hist"]["green"], hist_dict["hist"]["blue"]
-
-for r, g, b in zip(h_red, h_green, h_blue):
-    r = r/255.
-    g = g/255.
-    b = b/255.
-##
-hist_tuple = (h_red, h_green, h_blue)
-
-img_np_matched = match_color_histogram(img_np, hist_tuple)
-##
-plt.imshow(img_np_matched)
-plt.show()
+# hist_dict = yaml_to_dict_parser("./preds/oam_biome_aligned_4_5_aligned_histcdf.yaml")
+# h_red, h_green, h_blue = hist_dict["hist"]["red"], hist_dict["hist"]["green"], hist_dict["hist"]["blue"]
+#
+# for r, g, b in zip(h_red, h_green, h_blue):
+#     r = r/255.
+#     g = g/255.
+#     b = b/255.
+# ##
+# hist_tuple = (h_red, h_green, h_blue)
+#
+# img_np_matched = match_color_histogram(img_np, hist_tuple)
+# ##
+# plt.imshow(img_np_matched)
+# plt.show()
 
 
 
@@ -639,14 +639,14 @@ plt.show()
 #     )  # dinov3 normalization
 # crop_img_norm = norm(crop_img)
 ##
-model.to("cuda")
-model.eval()
-crop_img = [img.to("cuda") for img in imgs]
-outputs = model(crop_img)
+# model.to("cuda")
+# model.eval()
+# crop_img = [img.to("cuda") for img in imgs]
+# outputs = model(crop_img)
 ##
-preds = collect_preds_geo(outputs, meta, score_threshold=0.05, filter_tree_groups=False)
-##
-exported = export_predictions_geo(preds, "./preds/", "gpkg")
+# preds = collect_preds_geo(outputs, meta, score_threshold=0.05, filter_tree_groups=False)
+# ##
+# exported = export_predictions_geo(preds, "./preds/", "gpkg")
 ##
 # ex = dataset[0]
 # tile = ex[0]
@@ -654,7 +654,7 @@ exported = export_predictions_geo(preds, "./preds/", "gpkg")
 
 ##
 # preds = predict(model, loader)
-ex = next(iter(loader))
+# ex = next(iter(loader))
 
 # model.to("cuda")
 # model.eval()
@@ -670,14 +670,14 @@ ex = next(iter(loader))
 
 
 
-candidate = preds[0]
-img = imread(os.path.join(data_path, candidate['tile']))
-annotations = candidate['annotations']
-
-plot_annotations(
-    image=img,
-    annotations=annotations
-)
+# candidate = preds[0]
+# img = imread(os.path.join(data_path, candidate['tile']))
+# annotations = candidate['annotations']
+#
+# plot_annotations(
+#     image=img,
+#     annotations=annotations
+# )
 ##
 
 
@@ -693,9 +693,9 @@ def get_pred_args():
     return parser.parse_args()
 
 
-if __name__ == "__main__":
-    args = get_pred_args()
-    pred_model = load_pretrained_maskrcnn_model(args.model_path)
-    dataloader = create_predict_loader(args.data_path, args.batch_size, args.num_workers, args.oam_normalization)
-    predictions = predict(pred_model, dataloader, args.score_threshold)
-    save_preds_json(predictions, args.save_path)
+# if __name__ == "__main__":
+#     args = get_pred_args()
+#     pred_model = load_pretrained_maskrcnn_model(args.model_path)
+#     dataloader = create_predict_loader(args.data_path, args.batch_size, args.num_workers, args.oam_normalization)
+#     predictions = predict(pred_model, dataloader, args.score_threshold)
+#     save_preds_json(predictions, args.save_path)

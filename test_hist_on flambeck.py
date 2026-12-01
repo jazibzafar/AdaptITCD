@@ -1,78 +1,17 @@
 ##
+import os
+
 from utils import yaml_to_dict_parser
 import matplotlib.pyplot as plt
 import numpy as np
 from tifffile import imread
-from load_pretrained import load_pretrained_maskrcnn_model
+from load_pretrained import load_pretrained_maskrcnn_model_re
 from inference import match_rgb_histogram_with_exclusions, collect_preds, plot_annotations
 import torchvision.transforms.functional as F
 from torchvision.transforms import Normalize
 import torch
 import gc
-
-
-model_path = "/home/jazib/projects/savedmodels/s1_convnext_full_full"
-model = load_pretrained_maskrcnn_model(model_path)
-
-tif = imread("/home/jazib/projects/data/MarieFlambeck/newtiles/tile_00004.tif")
-hist_ali = yaml_to_dict_parser("./preds/oam_biome_aligned_4_5_aligned_histcdf.yaml")
-hist_gen = yaml_to_dict_parser("./preds/oam_general_histcdf.yaml")
-
-
-ref_hist_ali = np.vstack([hist_ali["hist"]["red"],
-                          hist_ali["hist"]["green"],
-                          hist_ali["hist"]["blue"]])
-
-ref_hist_gen = np.vstack([hist_gen["hist"]["red"],
-                          hist_gen["hist"]["green"],
-                          hist_gen["hist"]["blue"]])
-
-img_ali = match_rgb_histogram_with_exclusions(tif, ref_hist_ali, exclude_values=[0, 255])
-img_gen = match_rgb_histogram_with_exclusions(tif, ref_hist_gen, exclude_values=[0, 255])
-
-OAM_NORM_MEAN = [0.452, 0.466, 0.364]
-OAM_NORM_STDV = [0.235, 0.227, 0.220]
-
-ten_img = F.to_tensor(tif)
-ten_img_ali = F.to_tensor(img_ali)
-ten_img_gen = F.to_tensor(img_gen)
-
-
-norm = Normalize(
-    mean=OAM_NORM_MEAN,
-    std=OAM_NORM_STDV
-)
-
-ten_img_norm = norm(ten_img)
-ten_img_ali_norm = norm(ten_img_ali)
-ten_img_gen_norm = norm(ten_img_gen)
-
-##
-# model.to("cuda")
-# model.eval()
-#
-# with torch.no_grad():
-#     out_img = model([ten_img.to("cuda")])
-#     out_img_ali = model([ten_img_ali.to("cuda")])
-#     out_img_gen = model([ten_img_gen.to("cuda")])
-#     out_img_norm = model([ten_img_norm.to("cuda")])
-#     out_img_ali_norm = model([ten_img_ali_norm.to("cuda")])
-#     out_img_gen_norm = model([ten_img_gen_norm.to("cuda")])
-#
-#
-# preds_img_ali_norm = collect_preds(out_img_ali_norm, score_threshold=0.01, filter_tree_groups=True)
-# preds_img_gen_norm = collect_preds(out_img_gen_norm, score_threshold=0.01, filter_tree_groups=True)
-# preds_img_ali = collect_preds(out_img_ali, score_threshold=0.01, filter_tree_groups=True)
-# preds_img = collect_preds(out_img, score_threshold=0.01, filter_tree_groups=True)
-#
-#
-# plot_annotations(
-#     image=img_ali,
-#     annotations=preds_img_ali_norm[0]["annotations"]
-# )
-
-##
-# import torch
+import json
 from torchvision.ops import batched_nms, box_iou
 
 
@@ -429,33 +368,94 @@ def iterative_mask_rcnn(
     return final_prediction
 
 
-##
-out_iter = iterative_mask_rcnn(model=model,
-                               image=ten_img_ali_norm.to("cuda"),
-                               max_iterations=1,
-                               score_threshold=0.05,
-                               tta_nms_threshold=0.3,
-                               global_nms_threshold=0.3,
-                               duplicate_iou_threshold=0.3,
-                               mask_value=0)
-out_img_ali_norm = collect_preds([out_iter], score_threshold=0.01, filter_tree_groups=True)
+def save_preds_json(output_preds, save_path):
+    if not save_path.endswith(".json"):
+        save_path = os.path.join(save_path, "output.json")
+    with open(save_path, "w", encoding="utf-8") as f:
+        json.dump(output_preds, f, indent=2)
+
+
+model_path = "/home/jazib/projects/savedmodels/s1_convnext_full_full"
+model = load_pretrained_maskrcnn_model_re(model_path)
+
+hist_ali = yaml_to_dict_parser("./preds/oam_biome_aligned_4_5_aligned_histcdf.yaml")
+OAM_NORM_MEAN = [0.452, 0.466, 0.364]
+OAM_NORM_STDV = [0.235, 0.227, 0.220]
+
+data_root = "/home/jazib/projects/data/MarieFlambeck/newtiles/"
+save_path = "./preds/marie_newtiles/"
+list_tiles = os.listdir(data_root)
+for tile in list_tiles:
+    tif = imread(os.path.join(data_root, tile))
+    ref_hist_ali = np.vstack([hist_ali["hist"]["red"],
+                              hist_ali["hist"]["green"],
+                              hist_ali["hist"]["blue"]])
+    img_ali = match_rgb_histogram_with_exclusions(tif, ref_hist_ali, exclude_values=[0, 255])
+    ten_img = F.to_tensor(tif)
+    ten_img_ali = F.to_tensor(img_ali)
+    norm = Normalize(
+        mean=OAM_NORM_MEAN,
+        std=OAM_NORM_STDV
+    )
+    ten_img_norm = norm(ten_img)
+    ten_img_ali_norm = norm(ten_img_ali)
+    out_iter = iterative_mask_rcnn(model=model,
+                                   image=ten_img_ali_norm.to("cuda"),
+                                   max_iterations=4,
+                                   score_threshold=0.05,
+                                   tta_nms_threshold=0.3,
+                                   global_nms_threshold=0.3,
+                                   duplicate_iou_threshold=0.3,
+                                   mask_value=0)
+    out_img_ali_norm = collect_preds([out_iter], score_threshold=0.01, filter_tree_groups=True)
+    tile_name, ext = tile.split('.')
+    out_json_path = os.path.join(save_path, f"{tile_name}.json")
+    save_preds_json(out_img_ali_norm, out_json_path)
+
+# hist_gen = yaml_to_dict_parser("./preds/oam_general_histcdf.yaml")
+
+
+
+#
+# ref_hist_gen = np.vstack([hist_gen["hist"]["red"],
+#                           hist_gen["hist"]["green"],
+#                           hist_gen["hist"]["blue"]])
+
+
+# img_gen = match_rgb_histogram_with_exclusions(tif, ref_hist_gen, exclude_values=[0, 255])
+
+
+
+
+# ten_img_gen = F.to_tensor(img_gen)
+
+
+
+
+
+# ten_img_gen_norm = norm(ten_img_gen)
+
+
+
 plot_annotations(img_ali, out_img_ali_norm[0]["annotations"])
 
+
+##
 ##
 from inference import ensemble_mask_nms
 
 
-ensemble_output = ensemble_mask_nms(
-    outputs=[
-        out_img_ali,
-        out_img_gen,
-        out_img_ali_norm,
-    ],
-    image_size=(1024, 1024),
-    iou_threshold=0.5,
-    score_threshold=0.3,
-    class_agnostic=False,
-)
+# ensemble_output = ensemble_mask_nms(
+#     outputs=[
+#         out_img_ali,
+#         out_img_gen,
+#         out_img_ali_norm,
+#     ],
+#     image_size=(1024, 1024),
+#     iou_threshold=0.5,
+#     score_threshold=0.3,
+#     class_agnostic=False,
+# )
 
 ##
 from matplotlib.patches import Rectangle, Polygon
@@ -642,3 +642,27 @@ def predict_tta(
 out_tta = predict_tta(model=model, image=ten_img_ali_norm)
 p_tta = collect_preds([out_tta], score_threshold=0.01, filter_tree_groups=True)
 plot_annotations(img_ali, p_tta[0]["annotations"])
+##
+##
+# model.to("cuda")
+# model.eval()
+#
+# with torch.no_grad():
+#     out_img = model([ten_img.to("cuda")])
+#     out_img_ali = model([ten_img_ali.to("cuda")])
+#     out_img_gen = model([ten_img_gen.to("cuda")])
+#     out_img_norm = model([ten_img_norm.to("cuda")])
+#     out_img_ali_norm = model([ten_img_ali_norm.to("cuda")])
+#     out_img_gen_norm = model([ten_img_gen_norm.to("cuda")])
+#
+#
+# preds_img_ali_norm = collect_preds(out_img_ali_norm, score_threshold=0.01, filter_tree_groups=True)
+# preds_img_gen_norm = collect_preds(out_img_gen_norm, score_threshold=0.01, filter_tree_groups=True)
+# preds_img_ali = collect_preds(out_img_ali, score_threshold=0.01, filter_tree_groups=True)
+# preds_img = collect_preds(out_img, score_threshold=0.01, filter_tree_groups=True)
+#
+#
+# plot_annotations(
+#     image=img_ali,
+#     annotations=preds_img_ali_norm[0]["annotations"]
+# )
