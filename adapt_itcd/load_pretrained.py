@@ -14,7 +14,7 @@ class DotDict(dict):
     __delattr__ = dict.__delitem__
 
 
-def load_pretrained_maskrcnn_model_re(model_path):
+def load_pretrained_maskrcnn_model(model_path):
     """
     Load the pretrained mask rcnn checkpoints into a model used for prediction
     :param model_path: /path/to/model/directory/ OR /path/to/model/directory/checkpoint.ckpt
