@@ -1,11 +1,6 @@
 ##
-import os
-import yaml
-from utils import event_to_yml, yaml_to_dict_parser, write_dict_to_yaml
+from adapt_itcd.utils import yaml_to_dict_parser
 import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-
 
 combined_stats = yaml_to_dict_parser("archive/statistics/combined_stats.yaml")
 

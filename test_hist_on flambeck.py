@@ -1,18 +1,18 @@
 ##
 import os
 
-from utils import yaml_to_dict_parser
+from adapt_itcd.utils import yaml_to_dict_parser
 import matplotlib.pyplot as plt
 import numpy as np
 from tifffile import imread
-from load_pretrained import load_pretrained_maskrcnn_model_re
-from inference import match_rgb_histogram_with_exclusions, collect_preds, plot_annotations
+from adapt_itcd.load_pretrained import load_pretrained_maskrcnn_model_re
+from adapt_itcd.inference import match_rgb_histogram_with_exclusions, collect_preds, plot_annotations
 import torchvision.transforms.functional as F
 from torchvision.transforms import Normalize
 import torch
 import gc
 import json
-from torchvision.ops import batched_nms, box_iou
+from torchvision.ops import box_iou
 
 
 # ---------------------------------------------------------
@@ -442,7 +442,6 @@ plot_annotations(img_ali, out_img_ali_norm[0]["annotations"])
 
 ##
 ##
-from inference import ensemble_mask_nms
 
 
 # ensemble_output = ensemble_mask_nms(

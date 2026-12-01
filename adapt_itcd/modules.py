@@ -4,11 +4,11 @@ import torch.nn.functional as F
 import timm
 # from lora_pytorch import LoRA
 from torchvision.models.feature_extraction import create_feature_extractor
-from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork, LastLevelMaxPool
+from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork
 from torchvision.models import swin_v2_b
 from torchvision.models import resnet50
-from utils import model_replace_prefix, count_params
-from dinov3_convnext import ConvNeXt
+from utils import model_replace_prefix
+from adapt_itcd.dinov3_convnext import ConvNeXt
 from peft import LoraConfig, get_peft_model
 
 

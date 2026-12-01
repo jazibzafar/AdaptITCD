@@ -6,7 +6,7 @@ import rasterio
 import torch
 import yaml
 from shapely.ops import unary_union
-from modules import ConvNeXtBackbone, BackboneWithFPN, ResNet50Backbone, TorchvisionSwinV2Backbone
+from adapt_itcd.modules import ConvNeXtBackbone, BackboneWithFPN, ResNet50Backbone, TorchvisionSwinV2Backbone
 import sys
 import geopandas as gpd
 import matplotlib.pyplot as plt
@@ -17,9 +17,8 @@ from torchvision.models.detection.rpn import AnchorGenerator
 import os
 import numpy as np
 import cv2
-from utils import model_replace_prefix
+from adapt_itcd.utils import model_replace_prefix
 from torch.utils.data import Dataset, DataLoader
-from tifffile import imread
 import torchvision.transforms.functional as F
 from tqdm.auto import tqdm
 from torchvision.transforms import Normalize
@@ -609,7 +608,6 @@ def match_color_histogram(target_rgb, ref_hists):
 # img_np = imgs[0].detach().cpu().permute(1,2,0).numpy()
 
 ##
-from utils import yaml_to_dict_parser
 
 # hist_dict = yaml_to_dict_parser("./preds/oam_biome_aligned_4_5_aligned_histcdf.yaml")
 # h_red, h_green, h_blue = hist_dict["hist"]["red"], hist_dict["hist"]["green"], hist_dict["hist"]["blue"]

@@ -1,25 +1,21 @@
-import numpy as np
 import math
 import os
 import torch
-import torchvision
 from torchvision.models.detection import MaskRCNN
 from torchvision.models.detection.rpn import AnchorGenerator
 import lightning as L
 from torch.utils.data import DataLoader, RandomSampler, SequentialSampler
 from torch.optim.lr_scheduler import LambdaLR
-from torch.optim import AdamW
 from torchmetrics.detection.mean_ap import MeanAveragePrecision
-from modules import ViTDetBackbone, TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN
-from modules import AltTorchvisionResNet50Backbone, AltTorchvisionSwinV2Backbone
-from dataset import OAMTCDCOCODataset, get_train_transforms
+from adapt_itcd.modules import ViTDetBackbone, TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN
+from adapt_itcd.modules import AltTorchvisionResNet50Backbone, AltTorchvisionSwinV2Backbone
+from adapt_itcd.dataset import OAMTCDCOCODataset, get_train_transforms
 from lightning.pytorch.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
 from lightning.pytorch.callbacks.finetuning import BaseFinetuning
 from lightning.pytorch.loggers import TensorBoardLogger
 from torchvision.utils import draw_bounding_boxes, draw_segmentation_masks
 from torchvision.io import write_png
 from tifffile import imread
-import torch.nn as nn
 import torchvision.transforms.functional as F
 import argparse
 import sys
@@ -516,31 +512,31 @@ def main(args):
     trainer.test()
 
 
-if __name__ == '__main__':
-    args = DotDict(
-        num_classes=3,
-        num_workers=8,
-        batch_size=1,
-        lr=1e-4,
-        weight_decay=0.001,
-        warmup_steps=10,
-        use_lora=True,
-        lora_rank=8,
-        use_pretrained=True,
-        ckpt_path= "/home/jazib/projects/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth",
-        # swin: "/home/jazib/projects/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth"
-        # r50: "/home/jazib/projects/RSFMCheckpoints/DeepForest_R50.pt"
-        # vit: "/home/jazib/projects/savedmodels/meta_vitbase16_bench.pth"
-        freeze_backbone=True,
-        data_path="/home/jazib/projects/data/oam-tcd-coco-style-1024/",
-        output_dir="./experiments/exp_gradual/",
-        candidate_path="/home/jazib/projects/data/oam-tcd-coco-style-1024/candidate_img/tile_93_1024_0.tif",
-        train_folds=[0],  # [0, 1, 2, 3]
-        val_folds=[4],
-        max_epochs=20,
-        img_size=1024,
-        strategy='lora',
-        arch_type="swin"
-    )
-    args = get_args()
-    main(args)
+# if __name__ == '__main__':
+#     args = DotDict(
+#         num_classes=3,
+#         num_workers=8,
+#         batch_size=1,
+#         lr=1e-4,
+#         weight_decay=0.001,
+#         warmup_steps=10,
+#         use_lora=True,
+#         lora_rank=8,
+#         use_pretrained=True,
+#         ckpt_path= "/home/jazib/projects/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth",
+#         # swin: "/home/jazib/projects/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth"
+#         # r50: "/home/jazib/projects/RSFMCheckpoints/DeepForest_R50.pt"
+#         # vit: "/home/jazib/projects/savedmodels/meta_vitbase16_bench.pth"
+#         freeze_backbone=True,
+#         data_path="/home/jazib/projects/data/oam-tcd-coco-style-1024/",
+#         output_dir="./experiments/exp_gradual/",
+#         candidate_path="/home/jazib/projects/data/oam-tcd-coco-style-1024/candidate_img/tile_93_1024_0.tif",
+#         train_folds=[0],  # [0, 1, 2, 3]
+#         val_folds=[4],
+#         max_epochs=20,
+#         img_size=1024,
+#         strategy='lora',
+#         arch_type="swin"
+#     )
+#     args = get_args()
+#     main(args)

@@ -1,5 +1,4 @@
-import os
-from utils import event_to_yml, yaml_to_dict_parser, write_dict_to_yaml
+from adapt_itcd.utils import write_dict_to_yaml
 
 
 # def collect_metrics(dir_root):

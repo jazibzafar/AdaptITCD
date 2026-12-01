@@ -4,24 +4,21 @@ import time
 import math
 import os
 import torch
-import torchvision
 from torchvision.models.detection import MaskRCNN
 from torchvision.models.detection.rpn import AnchorGenerator
 import lightning as L
-from torch.utils.data import DataLoader, RandomSampler, SequentialSampler
+from torch.utils.data import DataLoader
 from torch.optim.lr_scheduler import LambdaLR
 from torch.optim import AdamW
 from utils import write_dict_to_yaml
 from torchmetrics.detection.mean_ap import MeanAveragePrecision
-from modules import ViTDetBackbone, TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN, ConvNeXtBackbone
-from dataset import OAMTCDCOCODataset, get_train_transforms
+from adapt_itcd.modules import TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN, ConvNeXtBackbone
+from adapt_itcd.dataset import OAMTCDCOCODataset, get_train_transforms
 from lightning.pytorch.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
-from lightning.pytorch.callbacks.finetuning import BaseFinetuning
 from lightning.pytorch.loggers import TensorBoardLogger
 from torchvision.utils import draw_bounding_boxes, draw_segmentation_masks
 from torchvision.io import write_png
 from tifffile import imread
-import torch.nn as nn
 import torchvision.transforms.functional as F
 import argparse
 import sys

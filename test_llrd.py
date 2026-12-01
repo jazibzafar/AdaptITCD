@@ -1,7 +1,6 @@
 ##
 # This file is temporarily added to the repo. Remove for later.
-import torch
-from modules import ResNet50Backbone, ConvNeXtBackbone, TorchvisionSwinV2Backbone
+from adapt_itcd.modules import ResNet50Backbone
 
 
 # def no_weight_decay(name, param):
@@ -83,8 +82,8 @@ output = build_llrd_groups(body, 'resnet50')
 
 
 ##
-from modules import BackboneWithFPN
-from SimplifiedMaskRCNN import LitMaskRCNN
+from adapt_itcd.modules import BackboneWithFPN
+from adapt_itcd.SimplifiedMaskRCNN import LitMaskRCNN
 
 backbone = BackboneWithFPN(model_conv)
 

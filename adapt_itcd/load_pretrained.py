@@ -3,7 +3,7 @@ import yaml
 import sys
 from utils import model_replace_prefix
 import torch
-from modules import ConvNeXtBackbone, BackboneWithFPN, ResNet50Backbone, TorchvisionSwinV2Backbone
+from adapt_itcd.modules import ConvNeXtBackbone, BackboneWithFPN, ResNet50Backbone, TorchvisionSwinV2Backbone
 from torchvision.models.detection import MaskRCNN
 from torchvision.models.detection.rpn import AnchorGenerator
 
