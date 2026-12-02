@@ -1,6 +1,5 @@
 import time
 import torch
-import lightning as L
 from lightning.pytorch.callbacks import Callback
 
 

@@ -13,7 +13,7 @@ from torch.optim import AdamW
 from utils import write_dict_to_yaml
 from torchmetrics.detection.mean_ap import MeanAveragePrecision
 from adapt_itcd.modules import TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN, ConvNeXtBackbone
-from adapt_itcd.dataset import OAMTCDCOCODataset, get_train_transforms
+from adapt_itcd.datasets.dataset import OAMTCDCOCODataset, get_train_transforms
 from lightning.pytorch.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
 from lightning.pytorch.loggers import TensorBoardLogger
 from torchvision.utils import draw_bounding_boxes, draw_segmentation_masks
@@ -501,6 +501,7 @@ def main(args):
     trainer.test(ckpt_path='last')
 
 
+# TODO: Remove this main function and use scripts instead
 if __name__ == '__main__':
     args = get_args()
     # create the output_directory and update path

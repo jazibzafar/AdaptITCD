@@ -1,17 +1,12 @@
 import os
 import yaml
 import sys
-from utils import model_replace_prefix
+from adapt_itcd.utils.ckpt_tools import model_replace_prefix
 import torch
-from adapt_itcd.modules import ConvNeXtBackbone, BackboneWithFPN, ResNet50Backbone, TorchvisionSwinV2Backbone
+from adapt_itcd.modules.modules import ConvNeXtBackbone, BackboneWithFPN, ResNet50Backbone, TorchvisionSwinV2Backbone
 from torchvision.models.detection import MaskRCNN
 from torchvision.models.detection.rpn import AnchorGenerator
-
-
-class DotDict(dict):
-    __getattr__ = dict.get
-    __setattr__ = dict.__setitem__
-    __delattr__ = dict.__delitem__
+from adapt_itcd.utils.misc import DotDict
 
 
 def load_pretrained_maskrcnn_model(model_path):
