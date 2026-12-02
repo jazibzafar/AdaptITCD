@@ -10,10 +10,11 @@ import lightning as L
 from torch.utils.data import DataLoader
 from torch.optim.lr_scheduler import LambdaLR
 from torch.optim import AdamW
-from utils import write_dict_to_yaml
+from adapt_itcd.utils.io import write_dict_to_yaml, make_yaml_safe
 from torchmetrics.detection.mean_ap import MeanAveragePrecision
-from adapt_itcd.modules import TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN, ConvNeXtBackbone
+from adapt_itcd.modules.modules import TorchvisionSwinV2Backbone, ResNet50Backbone, BackboneWithFPN, ConvNeXtBackbone
 from adapt_itcd.datasets.dataset import OAMTCDCOCODataset, get_train_transforms
+from adapt_itcd.utils.misc import DotDict, collate_fn
 from lightning.pytorch.callbacks import ModelCheckpoint, EarlyStopping, LearningRateMonitor
 from lightning.pytorch.loggers import TensorBoardLogger
 from torchvision.utils import draw_bounding_boxes, draw_segmentation_masks
@@ -25,35 +26,6 @@ import sys
 
 
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-
-
-class DotDict(dict):
-    __getattr__ = dict.get
-    __setattr__ = dict.__setitem__
-    __delattr__ = dict.__delitem__
-
-
-def collate_fn(batch):
-    return tuple(zip(*batch))
-
-
-def make_yaml_safe(data):
-    """
-    Recursively converts Tensors, NumPy arrays, and scalars into
-    standard Python types safe for YAML serialization.
-    """
-    if isinstance(data, dict):
-        return {k: make_yaml_safe(v) for k, v in data.items()}
-    elif isinstance(data, list):
-        return [make_yaml_safe(v) for v in data]
-    elif isinstance(data, tuple):
-        return tuple(make_yaml_safe(v) for v in data)
-    elif isinstance(data, (torch.Tensor, np.ndarray)):
-        # If it's a single value, convert to scalar; otherwise convert to a list
-        return data.tolist() if data.ndim > 0 else data.item()
-    elif isinstance(data, (np.integer, np.floating)):
-        return data.item()
-    return data
 
 
 def get_args():

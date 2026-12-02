@@ -1,0 +1,14 @@
+num_classes: 3
+node: 5
+num_workers: 8
+batch_size: 4
+lr: 1e-4
+lr_decay: 0.75
+lora_rank: 16
+use_pretrained: True
+strategy: "full"
+split: "full"
+seed: s1
+max_epochs: 10
+img_size: 1024
+arch_type: "resnet50"
