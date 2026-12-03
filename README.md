@@ -1,5 +1,4 @@
 # AdaptITCD
-# Individual Tree Crown Analysis
 
 A modular deep learning framework for **Individual Tree Crown (ITC) detection, delineation, segmentation, and classification** using aerial imagery.
 
