@@ -1,0 +1,19 @@
+# IDE
+.idea/
+.vscode/settings.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Archives
+archive/
+archive/
+deprecated/
+
+# Local only
+preds/
+
+# Claude
+CLAUDE.md
