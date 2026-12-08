@@ -1,15 +1,14 @@
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 import timm
-# from lora_pytorch import LoRA
+import torch
+import torch.nn.functional as F
+from peft import LoraConfig, get_peft_model
+from torch import nn
+from torchvision.models import resnet50, swin_v2_b
 from torchvision.models.feature_extraction import create_feature_extractor
 from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork
-from torchvision.models import swin_v2_b
-from torchvision.models import resnet50
-from adapt_itc.utils.ckpt_tools import model_replace_prefix
+
 from adapt_itc.modules.dinov3_convnext import ConvNeXt
-from peft import LoraConfig, get_peft_model
+from adapt_itc.utils.ckpt_tools import model_replace_prefix
 
 
 def freeze_except_lora(model):
