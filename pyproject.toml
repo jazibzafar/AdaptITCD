@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adapt_itc"
+version = "0.1.0"
+description = "Adaptation strategies for individual tree crown detection/segmentation on aerial imagery"
+requires-python = ">=3.10"
+# Dependencies are declared in Phase 2 (packaging). For now install into the existing environment with
+#   pip install -e . --no-deps
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["adapt_itc*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: builds full-size backbones (swin_v2_b, convnext-small); deselect with -m 'not slow'",
+]

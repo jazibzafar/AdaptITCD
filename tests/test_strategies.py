@@ -1,0 +1,106 @@
+"""Freezing / LLRD / LoRA on the built Mask R-CNN (no training)."""
+import pytest
+import torch
+
+from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
+from adapt_itc.training.optimizers import build_param_groups
+from adapt_itc.training.strategies import apply_adaptation
+from adapt_itc.training.strategies.freezing import count_parameters
+from adapt_itc.training.strategies.lora import scoped_target_regex
+from conftest import ARCHS, make_cfg
+
+BODY = "backbone.body."
+
+
+def build(arch, method):
+    cfg = make_cfg(arch, method)
+    model, spec = build_mask_rcnn(cfg.model)
+    summary = apply_adaptation(model, cfg.adaptation, spec)
+    return model, spec, cfg, summary
+
+
+def archs():
+    return [pytest.param(a, marks=pytest.mark.slow) if a != "resnet50" else a for a in ARCHS]
+
+
+@pytest.mark.parametrize("arch", archs())
+def test_full_everything_trainable(arch):
+    model, _, _, summary = build(arch, "full")
+    assert summary["parameters"]["frozen"] == 0
+
+
+@pytest.mark.parametrize("arch", archs())
+def test_frozen_body_only(arch):
+    model, _, _, summary = build(arch, "frozen")
+    for name, p in model.named_parameters():
+        assert p.requires_grad == (not name.startswith(BODY)), name
+    assert summary["body_parameters"]["trainable"] == 0
+
+
+@pytest.mark.parametrize("arch", archs())
+def test_lora_scope_and_trainability(arch):
+    model, spec, _, summary = build(arch, "lora")
+    adapted = summary["lora"]["adapted_modules"]
+    assert adapted and all(m.startswith(BODY) for m in adapted)
+    assert all(m.rsplit(".", 1)[-1] in spec.lora_targets for m in adapted)
+    for name, p in model.named_parameters():
+        if name.startswith(BODY):
+            assert p.requires_grad == ("lora_" in name), name
+        else:
+            assert p.requires_grad, name  # FPN, RPN and ROI heads stay trainable
+            assert "lora_" not in name
+
+
+def test_lora_regex_excludes_heads():
+    rx = scoped_target_regex(["conv1", "proj"], "backbone.body")
+    import re
+    assert re.fullmatch(rx, "backbone.body.body.conv1")
+    assert re.fullmatch(rx, "backbone.body.body.layer1.0.conv1")
+    assert not re.fullmatch(rx, "backbone.fpn.inner_blocks.0.conv1")
+    assert not re.fullmatch(rx, "roi_heads.mask_head.proj")
+    assert not re.fullmatch(rx, "backbone.body.body.layer1.0.conv10")
+
+
+def test_lora_adapter_state_roundtrip():
+    model, _, _, _ = build("resnet50", "lora")
+    for n, p in model.named_parameters():
+        if "lora_B" in n:
+            torch.nn.init.normal_(p)  # make adapters non-trivial
+    sd = {k: v.clone() for k, v in model.state_dict().items() if "lora_" in k}
+    assert sd
+    model2, _, _, _ = build("resnet50", "lora")
+    missing, unexpected = model2.load_state_dict(sd, strict=False)
+    assert not unexpected
+    for k, v in sd.items():
+        assert torch.equal(model2.state_dict()[k], v)
+
+
+@pytest.mark.parametrize("arch", archs())
+def test_llrd_groups(arch):
+    model, spec, cfg, _ = build(arch, "full")
+    groups, table = build_param_groups(model, cfg, spec)
+    assert {id(p) for g in groups for p in g["params"]} == {id(p) for p in model.parameters()}
+    base = cfg.optim.lr
+    for name, (lr, wd) in table.items():
+        if not name.startswith(BODY):
+            assert lr == pytest.approx(base), name
+        assert lr <= base * (1 + 1e-12)
+    # deepest stage of the body is never decayed more than the stem
+    stem_lrs = [lr for n, (lr, _) in table.items() if n.startswith(BODY)]
+    assert min(stem_lrs) == pytest.approx(base * cfg.adaptation.layer_decay ** (spec.num_layers - 1))
+
+
+@pytest.mark.parametrize("method", ["frozen", "lora"])
+def test_simple_groups_only_trainable(method):
+    model, spec, cfg, _ = build("resnet50", method)
+    groups, table = build_param_groups(model, cfg, spec)
+    trainable = {n for n, p in model.named_parameters() if p.requires_grad}
+    assert set(table) == trainable
+    assert {g["weight_decay"] for g in groups} == {cfg.optim.weight_decay, 0.0}
+
+
+def test_count_parameters():
+    lin = torch.nn.Linear(10, 10)
+    lin.bias.requires_grad = False
+    c = count_parameters(lin)
+    assert c == {"total": 110, "trainable": 100, "frozen": 10, "pct_trainable": pytest.approx(90.9091, abs=1e-3)}

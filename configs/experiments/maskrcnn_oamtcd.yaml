@@ -1,0 +1,62 @@
+# Mask R-CNN on OAM-TCD. Defaults reproduce the old SimplifiedMaskRCNN.py CLI defaults.
+# Run: python scripts/train.py --config configs/paths/local.yaml configs/experiments/maskrcnn_oamtcd.yaml \
+#        --set model.backbone.name=convnext adaptation.method=lora data.split=full experiment.seed_tag=s1
+task: instance_seg
+
+experiment:
+  name: null              # null -> "{seed_tag}_{backbone}_{method}_{split}"
+  seed_tag: s1
+  seed: null              # null -> experiment.seeds[seed_tag]
+  seeds: {s1: 1234, s2: 4319, s3: 6147}
+  node: not specified     # which machine ran the experiment (record keeping only)
+
+data:
+  split: full
+  splits:                 # fold 4 is always validation
+    full: {train: [0, 1, 2, 3], val: [4]}
+    half: {train: [0, 1], val: [4]}
+    quarter: {train: [1], val: [4]}
+  batch_size: 4
+  num_workers: 8
+
+model:
+  num_classes: 3
+  img_size: 1024
+  box_detections_per_img: 150
+  box_score_thresh: 0.05  # torchvision default
+  anchor_sizes: [32, 64, 128, 256]
+  aspect_ratios: [0.5, 1.0, 2.0]
+  backbone:
+    name: resnet50        # resnet50 | swin | convnext
+    pretrained: false     # true -> checkpoint from paths.backbone_checkpoints[name]
+    checkpoint: null      # explicit path overrides the lookup
+    kwargs: {}            # extra builder args, e.g. {backbone_type: small} for convnext
+
+adaptation:
+  method: full            # full (LLRD) | frozen | lora
+  layer_decay: 0.75       # used by full
+  lora:
+    rank: 16
+    alpha: 32
+    dropout: 0.05
+    target_modules: null  # null -> backbone default from the registry
+
+optim:
+  lr: 1.0e-4
+  weight_decay: 0.05
+  warmup_frac: 0.1
+
+trainer:                  # every key except early_stopping is passed to lightning.Trainer
+  accelerator: gpu
+  devices: 1
+  max_epochs: 10
+  precision: 16-mixed
+  check_val_every_n_epoch: 5
+  log_every_n_steps: 100
+  early_stopping:
+    monitor: val/bbox_mAP_50
+    patience: 3
+    mode: max
+
+predict:
+  score_threshold: 0.5

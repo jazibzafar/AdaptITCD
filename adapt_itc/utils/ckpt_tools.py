@@ -17,7 +17,8 @@ def model_replace_prefix(in_state_dict, prefix_add, prefix_rem):
         for src_key in in_state_dict.keys()
     ]
     if all(src_key == dest_key for src_key, dest_key in pairings):
-        return
+        # Nothing to rename: return the input unchanged (used to return None, which crashed load_state_dict).
+        return in_state_dict
     out_state_dict = {}
     for src_key, dest_key in pairings:
         # print(f"{src_key}  ==>  {dest_key}")

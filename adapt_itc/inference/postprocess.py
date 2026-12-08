@@ -105,9 +105,8 @@ def collect_preds(outputs, score_threshold, filter_tree_groups=True):
         annotations = []
         for box, label, score, mask in zip(boxes, labels, scores, masks):
             # optional label filtering for tree groups:
-            if filter_tree_groups:
-                if label == 1:
-                    continue
+            if filter_tree_groups and label == 1:
+                continue
             # score filtering
             score = score.detach().cpu().item()
             if score < score_threshold:
