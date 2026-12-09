@@ -18,6 +18,39 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-09 — ResNet50 BatchNorm not frozen (and trained on batches of 4)
+- **Symptom:** With `adaptation.method` set to `frozen` or `lora`, the ResNet50 body still changes
+  during training. Its 53 BatchNorm layers keep updating `running_mean`/`running_var`. Under
+  `full`, BN normalizes with statistics from batches of 4, which are noisy.
+- **Cause:** `freeze()` only sets `requires_grad=False`. That doesn't stop BN in train mode from
+  normalizing with batch statistics or from updating its running stats.
+- **Fix:** `training/strategies/freezing.freeze_batchnorm` replaces every `nn.BatchNorm2d` in the
+  body with torchvision's `FrozenBatchNorm2d`, copying the weights and stats. `apply_adaptation`
+  applies it when `method` is `frozen` or `lora`, **or** when the backbone is pretrained. That
+  covers `full` too, matching torchvision's detection models.
+  - A from-scratch `full` body keeps trainable BN, because a frozen BN at init is a no-op.
+  - The decision comes from the config: `apply_adaptation` now takes a required
+    `pretrained_backbone=` argument, and `train.py` and `predict.py` both fill it from
+    `is_pretrained_backbone(cfg.model)` (`pretrained` or an explicit `checkpoint`). This way
+    prediction builds the same layers even though it skips loading the backbone weights.
+  - `summary["frozen_batchnorm"]` (in `metadata.yaml`) records how many layers were converted.
+  - State-dict keys stay the same, except that `num_batches_tracked` is gone.
+    `FrozenBatchNorm2d` ignores that key on load.
+  - BN weight and bias are now buffers. Under pretrained `full`, the BN affine parameters (~53k)
+    are no longer trained, and they drop out of total parameter counts in every frozen case.
+  - Swin and ConvNeXt have no BatchNorm, so nothing changes for them.
+- **Affected runs:** None that matter. No earlier ResNet run (any method) is usable: they were
+  broken by an unrelated, already-fixed issue and were never retrained. So ResNet checkpoint
+  compatibility and parity with old ResNet runs need not be preserved.
+  Swin/ConvNeXt runs are unaffected.
+- **Legacy:** not fixed in `adapt_itc/modules/`. `test_legacy_parity.py` applies
+  `freeze_batchnorm` to the legacy ResNet body for `frozen`/`lora`, so parity is checked against
+  "legacy + fix". Parity builds are from scratch, so `full` keeps BN on both sides.
+- **Verify:** `tests/test_strategies.py`: `test_resnet_batchnorm_frozen` (running stats unchanged
+  after a train-mode forward, for `frozen`/`lora` with and without pretraining and for pretrained
+  `full`), `test_full_from_scratch_keeps_trainable_batchnorm`, `test_is_pretrained_backbone`, and
+  `test_freeze_batchnorm_preserves_outputs_and_loads_old_checkpoints`.
+
 ### 2026-12-09 — ConvNeXt LayerNorms uninitialized when not pretrained
 - **Symptom:** A from-scratch ConvNeXt (`model.backbone.pretrained: false`, or legacy runs without
   `--use_pretrained`) has LayerNorm weights that are leftover memory (~1e-17, sometimes NaN), and
@@ -76,7 +109,6 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| ResNet50 BatchNorm running stats keep updating in `frozen`/`lora` (`requires_grad=False` doesn't stop them); batch size 4 makes it worse. Fix options: convert to `FrozenBatchNorm2d` in `apply_adaptation`, `norm_layer=FrozenBatchNorm2d` via backbone kwargs, or keep BN in eval via an overridden `train()`. | `models/backbones/custom.py`, `training/strategies/` | All ResNet `frozen`/`lora` runs: the backbone wasn't truly frozen. |
 | LLRD layer maps match substrings: in ResNet, every bottleneck `conv1`/`bn1` gets layer 0 (LR × 0.24); in ConvNeXt, `downsample_layers.1-3` and the final norm get the full LR. Kept on purpose for parity. | `models/backbones/registry.py` | All `full` runs (ResNet, ConvNeXt). |
 | Early stopping can never fire: 2 validations (every 5 epochs of 10) vs patience 3. Test uses `last`, not the best checkpoint. Validation uses training augmentations. | `configs/experiments/maskrcnn_oamtcd.yaml`, `datasets/datamodule.py` | Validation is effectively log-only. |
 | Swin's unused classifier head and final norm sit inside the body; they count as trainable under `full` (inflating parameter counts) and would need `find_unused_parameters` under DDP. | `models/backbones/custom.py` | Swin `full` parameter-efficiency numbers. |

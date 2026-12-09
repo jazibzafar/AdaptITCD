@@ -10,6 +10,8 @@ For every backbone x strategy it checks:
   4. (full/frozen) the same seed gives identical initial weights, so old runs are reproducible.
      Not expected for lora: the old wrappers injected LoRA before the FPN/heads were built, which
      shifts the RNG stream.
+Deliberate fix applied to the legacy side before comparing: frozen/lora BatchNorm becomes
+FrozenBatchNorm2d (see docs/fixes_and_known_issues.md), so these check "new == legacy + fix".
 Plus: the LR schedule and (if the data is present) the dataset folds match.
 """
 
@@ -33,6 +35,7 @@ from adapt_itc.inference.predict import remap_legacy_state_dict
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
 from adapt_itc.training.optimizers import build_param_groups, warmup_cosine
 from adapt_itc.training.strategies import apply_adaptation
+from adapt_itc.training.strategies.freezing import freeze_batchnorm
 
 SEED = 1234
 PEFT_INFIX = ".base_model.model."
@@ -83,6 +86,8 @@ def build_legacy(arch, method):
         body = legacy_modules.TorchvisionSwinV2Backbone(
             checkpoint_path=None, apply_lora=apply_lora, lora_rank=args.lora_rank
         )
+    if method in ("frozen", "lora"):
+        freeze_batchnorm(body)  # the BN fix; no RNG draws, so seeding is unaffected
     backbone = legacy_modules.BackboneWithFPN(body=body)
     return legacy.LitMaskRCNN(
         backbone=backbone,
@@ -97,7 +102,7 @@ def build_new(arch, method):
     cfg = make_cfg(arch, method)
     L.seed_everything(SEED)
     model, spec = build_mask_rcnn(cfg.model)
-    apply_adaptation(model, cfg.adaptation, spec)
+    apply_adaptation(model, cfg.adaptation, spec, pretrained_backbone=False)
     return model, spec, cfg
 
 

@@ -1,6 +1,8 @@
 """Freezing utilities. They work on any ``nn.Module``; pass the submodule to (un)freeze directly."""
 
+import torch
 from torch import nn
+from torchvision.ops.misc import FrozenBatchNorm2d
 
 
 def set_requires_grad(module: nn.Module, flag: bool) -> None:
@@ -14,6 +16,34 @@ def freeze(module: nn.Module) -> None:
 
 def unfreeze(module: nn.Module) -> None:
     set_requires_grad(module, True)
+
+
+def freeze_batchnorm(module: nn.Module) -> list[str]:
+    """Replace every ``nn.BatchNorm2d`` under ``module`` with ``FrozenBatchNorm2d``, in place.
+
+    ``requires_grad=False`` does not stop BN from updating its running stats in train mode;
+    this does. Affine weight/bias become buffers, so state-dict keys are unchanged (only
+    ``num_batches_tracked`` goes away, and ``FrozenBatchNorm2d`` ignores it on load).
+    Returns the dotted names (relative to ``module``) of the converted layers.
+    """
+    targets = [
+        (name, m) for name, m in module.named_modules() if isinstance(m, nn.BatchNorm2d)
+    ]
+    for name, bn in targets:
+        if not (bn.affine and bn.track_running_stats):
+            raise ValueError(
+                f"Cannot freeze {name}: needs affine=True and running stats"
+            )
+        frozen = FrozenBatchNorm2d(bn.num_features, eps=bn.eps).to(bn.weight.device)
+        with torch.no_grad():
+            frozen.weight.copy_(bn.weight)
+            frozen.bias.copy_(bn.bias)
+            frozen.running_mean.copy_(bn.running_mean)
+            frozen.running_var.copy_(bn.running_var)
+        parent_name, _, child = name.rpartition(".")
+        parent = module.get_submodule(parent_name) if parent_name else module
+        setattr(parent, child, frozen)
+    return [name for name, _ in targets]
 
 
 def count_parameters(model: nn.Module) -> dict[str, float]:

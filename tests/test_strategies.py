@@ -13,10 +13,13 @@ from adapt_itc.training.strategies.lora import scoped_target_regex
 BODY = "backbone.body."
 
 
-def build(arch, method):
+def build(arch, method, pretrained=False):
+    """``pretrained`` only toggles the BN rule; no weights are loaded."""
     cfg = make_cfg(arch, method)
     model, spec = build_mask_rcnn(cfg.model)
-    summary = apply_adaptation(model, cfg.adaptation, spec)
+    summary = apply_adaptation(
+        model, cfg.adaptation, spec, pretrained_backbone=pretrained
+    )
     return model, spec, cfg, summary
 
 
@@ -117,3 +120,80 @@ def test_count_parameters():
         "frozen": 10,
         "pct_trainable": pytest.approx(90.9091, abs=1e-3),
     }
+
+
+@pytest.mark.parametrize(
+    ("method", "pretrained"),
+    [
+        ("frozen", False),
+        ("lora", False),
+        ("frozen", True),
+        ("lora", True),
+        ("full", True),
+    ],
+)
+def test_resnet_batchnorm_frozen(method, pretrained):
+    """Running stats must not move in train mode: frozen/lora always, full when pretrained."""
+    from torchvision.ops.misc import FrozenBatchNorm2d
+
+    model, _, _, summary = build("resnet50", method, pretrained)
+    body = model.get_submodule("backbone.body")
+    assert summary["frozen_batchnorm"] == 53
+    assert not any(isinstance(m, torch.nn.BatchNorm2d) for m in body.modules())
+    assert sum(isinstance(m, FrozenBatchNorm2d) for m in body.modules()) == 53
+
+    before = {k: v.clone() for k, v in body.state_dict().items() if "running_" in k}
+    body.train()
+    with torch.no_grad():
+        body(torch.randn(2, 3, 64, 64) * 5 + 3)
+    after = body.state_dict()
+    for k, v in before.items():
+        assert torch.equal(after[k], v), k
+
+
+def test_full_from_scratch_keeps_trainable_batchnorm():
+    model, _, _, summary = build("resnet50", "full", pretrained=False)
+    assert summary["frozen_batchnorm"] == 0
+    assert any(
+        isinstance(m, torch.nn.BatchNorm2d)
+        for m in model.get_submodule("backbone.body").modules()
+    )
+
+
+def test_is_pretrained_backbone():
+    from adapt_itc.training.strategies import is_pretrained_backbone
+
+    cfg = make_cfg("resnet50", "full")
+    assert not is_pretrained_backbone(cfg.model)
+    cfg.model.backbone.checkpoint = "/some/weights.pth"
+    assert is_pretrained_backbone(cfg.model)
+    cfg.model.backbone.checkpoint = None
+    cfg.model.backbone.pretrained = True
+    assert is_pretrained_backbone(cfg.model)
+
+
+def test_freeze_batchnorm_preserves_outputs_and_loads_old_checkpoints():
+    """Eval-mode outputs are unchanged, and pre-fix state dicts (with
+    ``num_batches_tracked``) load into the converted model with no missing keys."""
+    from adapt_itc.training.strategies.freezing import freeze_batchnorm
+
+    model, _, _, _ = build("resnet50", "full")  # plain BN
+    body = model.get_submodule("backbone.body")
+    for m in body.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):  # non-trivial stats
+            m.running_mean.uniform_(-1, 1)
+            m.running_var.uniform_(0.5, 2)
+    old_sd = {k: v.clone() for k, v in body.state_dict().items()}
+    x = torch.randn(1, 3, 64, 64)
+    body.eval()
+    with torch.no_grad():
+        ref = body(x)
+
+    freeze_batchnorm(body)
+    with torch.no_grad():
+        out = body(x)
+    for k in ref:
+        torch.testing.assert_close(out[k], ref[k], rtol=1e-4, atol=1e-4)
+
+    missing, unexpected = body.load_state_dict(old_sd, strict=False)
+    assert not missing and not unexpected

@@ -29,7 +29,7 @@ from adapt_itc.datasets.datamodule import OAMTCDDataModule
 from adapt_itc.inference.predict import predict_image, read_image, save_inference_image
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
 from adapt_itc.training.engines import get_engine_cls
-from adapt_itc.training.strategies import apply_adaptation
+from adapt_itc.training.strategies import apply_adaptation, is_pretrained_backbone
 from adapt_itc.utils.io import make_yaml_safe, write_dict_to_yaml
 from adapt_itc.utils.run import make_run_dir, write_run_metadata
 
@@ -81,7 +81,12 @@ def main():
     print(f"Run directory: {run_dir}")
 
     model, spec = build_mask_rcnn(cfg.model)
-    adaptation_summary = apply_adaptation(model, cfg.adaptation, spec)
+    adaptation_summary = apply_adaptation(
+        model,
+        cfg.adaptation,
+        spec,
+        pretrained_backbone=is_pretrained_backbone(cfg.model),
+    )
     print(
         f"Adaptation: {cfg.adaptation.method} | parameters: {adaptation_summary['parameters']}"
     )

@@ -16,7 +16,7 @@ from torchvision.utils import draw_bounding_boxes, draw_segmentation_masks
 
 from adapt_itc.config import deep_merge, to_dotdict
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
-from adapt_itc.training.strategies import apply_adaptation
+from adapt_itc.training.strategies import apply_adaptation, is_pretrained_backbone
 from adapt_itc.utils.misc import DotDict
 from adapt_itc.utils.run import CONFIG_FILENAME
 
@@ -105,9 +105,13 @@ def load_model_from_run(
 
     # Backbone weights come from the trained checkpoint, so skip loading the pretrained backbone file.
     model, spec = build_mask_rcnn(cfg.model, checkpoint_path=None)
+    # Injects LoRA modules (so the keys exist) and freezes BN exactly as in training.
     apply_adaptation(
-        model, cfg.adaptation, spec
-    )  # injects LoRA modules so the keys exist
+        model,
+        cfg.adaptation,
+        spec,
+        pretrained_backbone=is_pretrained_backbone(cfg.model),
+    )
 
     ckpt = torch.load(ckpt_path, map_location="cpu")
     state_dict = ckpt["state_dict"]

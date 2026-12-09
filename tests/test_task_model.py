@@ -18,7 +18,7 @@ CASES = [
 def test_train_and_eval_forward(arch, method):
     cfg = make_cfg(arch, method)
     model, spec = build_mask_rcnn(cfg.model)
-    apply_adaptation(model, cfg.adaptation, spec)
+    apply_adaptation(model, cfg.adaptation, spec, pretrained_backbone=False)
     images, targets = synthetic_batch()
 
     model.train()
