@@ -44,23 +44,3 @@ def freeze_batchnorm(module: nn.Module) -> list[str]:
         parent = module.get_submodule(parent_name) if parent_name else module
         setattr(parent, child, frozen)
     return [name for name, _ in targets]
-
-
-def count_parameters(model: nn.Module) -> dict[str, float]:
-    """Total / trainable / frozen parameter counts (shared parameters counted once)."""
-    total = trainable = 0
-    for p in model.parameters():  # .parameters() de-duplicates shared tensors
-        n = p.numel()
-        total += n
-        if p.requires_grad:
-            trainable += n
-    return {
-        "total": total,
-        "trainable": trainable,
-        "frozen": total - trainable,
-        "pct_trainable": round(100.0 * trainable / total, 4) if total else 0.0,
-    }
-
-
-def trainable_parameter_names(model: nn.Module):
-    return sorted(n for n, p in model.named_parameters() if p.requires_grad)
