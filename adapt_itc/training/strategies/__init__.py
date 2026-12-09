@@ -17,13 +17,13 @@ from torch import nn
 
 from adapt_itc.models.backbones.registry import BackboneSpec
 from adapt_itc.training.strategies.freezing import (
-    count_parameters,
     freeze,
     freeze_batchnorm,
     set_requires_grad,
     unfreeze,
 )
 from adapt_itc.training.strategies.lora import apply_lora, is_lora_param
+from adapt_itc.utils.misc import count_parameters
 
 
 def _get_module(model: nn.Module, dotted: str) -> nn.Module:
