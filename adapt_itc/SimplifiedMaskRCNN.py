@@ -430,7 +430,7 @@ class LitMaskRCNN(L.LightningModule):
         efficiency_path = os.path.join(paths["output"], "efficiency_metrics.yaml")
         training_stats = {
             "train_time_sec": time.perf_counter() - self.train_start_time,
-            "peak_vram_gb": torch.cuda.max_memory_allocated() / 1024**2,
+            "peak_vram_mb": torch.cuda.max_memory_allocated() / 1024**2,
         }
         write_dict_to_yaml(efficiency_path, training_stats)
 

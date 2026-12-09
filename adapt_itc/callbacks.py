@@ -33,6 +33,6 @@ class TrainingStatsCallback(Callback):
         self.stats["train_time_min"] = total_time / 60
 
         if torch.cuda.is_available():
-            self.stats["peak_vram_gb"] = self.stats["peak_vram_bytes"] / 1024**3
+            self.stats["peak_vram_mb"] = self.stats["peak_vram_bytes"] / 1024**2
 
-            self.stats["peak_reserved_gb"] = self.stats["peak_reserved_bytes"] / 1024**3
+            self.stats["peak_reserved_mb"] = self.stats["peak_reserved_bytes"] / 1024**2

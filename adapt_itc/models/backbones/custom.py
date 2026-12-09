@@ -101,6 +101,11 @@ class ConvNeXtBackbone(nn.Module):
             _report_load(
                 f"ConvNeXt-{backbone_type}", checkpoint_path, missing, unexpected
             )
+        else:
+            # From scratch: ConvNeXt's own init (trunc_normal std=0.02 for conv/linear, layer-scale
+            # gammas). Only here, because it draws from the RNG and would otherwise shift the
+            # FPN/head init of seeded pretrained runs.
+            base_model.init_weights()
         self.body = base_model
 
     def forward(self, x):
