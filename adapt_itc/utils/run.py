@@ -1,17 +1,26 @@
 """Run directory and metadata bookkeeping (replaces the old per-run args.yaml)."""
+
 import datetime
 import os
 import platform
 import subprocess
 from importlib import metadata as importlib_metadata
-from typing import Any, Dict, Optional
+from typing import Any
 
 from adapt_itc.config import save_config, to_plain
 from adapt_itc.utils.io import make_yaml_safe, write_dict_to_yaml
 
 CONFIG_FILENAME = "config.yaml"
 METADATA_FILENAME = "metadata.yaml"
-TRACKED_PACKAGES = ("torch", "torchvision", "lightning", "peft", "torchmetrics", "albumentations", "timm")
+TRACKED_PACKAGES = (
+    "torch",
+    "torchvision",
+    "lightning",
+    "peft",
+    "torchmetrics",
+    "albumentations",
+    "timm",
+)
 
 
 def make_run_dir(cfg) -> str:
@@ -20,15 +29,17 @@ def make_run_dir(cfg) -> str:
     return run_dir
 
 
-def _git(*args: str) -> Optional[str]:
+def _git(*args: str) -> str | None:
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     try:
-        return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.DEVNULL, text=True).strip()
+        return subprocess.check_output(
+            ["git", "-C", repo, *args], stderr=subprocess.DEVNULL, text=True
+        ).strip()
     except (OSError, subprocess.CalledProcessError):
         return None
 
 
-def git_info() -> Dict[str, Any]:
+def git_info() -> dict[str, Any]:
     status = _git("status", "--porcelain", "--untracked-files=no")
     return {
         "commit": _git("rev-parse", "HEAD"),
@@ -37,7 +48,7 @@ def git_info() -> Dict[str, Any]:
     }
 
 
-def package_versions() -> Dict[str, Optional[str]]:
+def package_versions() -> dict[str, str | None]:
     out = {}
     for pkg in TRACKED_PACKAGES:
         try:
@@ -47,7 +58,7 @@ def package_versions() -> Dict[str, Optional[str]]:
     return out
 
 
-def write_run_metadata(run_dir: str, cfg, adaptation_summary: Dict[str, Any]) -> None:
+def write_run_metadata(run_dir: str, cfg, adaptation_summary: dict[str, Any]) -> None:
     """Write the resolved ``config.yaml`` and ``metadata.yaml`` (what a loader needs to rebuild the model)."""
     save_config(cfg, os.path.join(run_dir, CONFIG_FILENAME))
     meta = {

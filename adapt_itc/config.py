@@ -14,9 +14,11 @@ Caveats of ``DotDict`` that this module guards against:
   * a mistyped attribute silently reads as ``None`` -> ``validate`` checks the required keys;
   * ``yaml.dump`` of a ``DotDict`` emits a ``!!python/object`` tag -> ``save_config`` dumps plain dicts.
 """
+
 import copy
 import re
-from typing import Any, Iterable, Optional
+from collections.abc import Iterable
+from typing import Any
 
 import yaml
 
@@ -63,17 +65,6 @@ def to_plain(obj: Any) -> Any:
     return obj
 
 
-def coerce_sci_floats(obj: Any) -> Any:
-    """PyYAML (YAML 1.1) reads ``1e-4`` (no dot) as a string. Turn such strings into floats."""
-    if isinstance(obj, dict):
-        return {k: coerce_sci_floats(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [coerce_sci_floats(v) for v in obj]
-    if isinstance(obj, str) and _SCI_FLOAT.match(obj):
-        return float(obj)
-    return obj
-
-
 def deep_merge(base: dict, other: dict) -> dict:
     """Return a new dict with ``other`` merged into ``base``; nested dicts are merged, everything else replaced."""
     out = copy.deepcopy(dict(base))
@@ -91,7 +82,9 @@ def apply_override(cfg: dict, override: str) -> None:
         raise ValueError(f"Override must look like key.sub=value, got: {override!r}")
     key, raw = override.split("=", 1)
     value = yaml.safe_load(raw) if raw != "" else None
-    value = coerce_sci_floats(value)
+    if isinstance(value, str) and _SCI_FLOAT.match(value):
+        # PyYAML (YAML 1.1) reads "1e-4" as a string; accept it as a float.
+        value = float(value)
     parts = key.strip().split(".")
     node = cfg
     for p in parts[:-1]:
@@ -118,10 +111,14 @@ def validate(cfg: dict, required: Iterable[str] = REQUIRED_KEYS) -> None:
         raise KeyError(f"Missing required config keys: {missing}")
     method = cfg["adaptation"]["method"]
     if method not in ADAPTATION_METHODS:
-        raise ValueError(f"adaptation.method must be one of {ADAPTATION_METHODS}, got {method!r}")
+        raise ValueError(
+            f"adaptation.method must be one of {ADAPTATION_METHODS}, got {method!r}"
+        )
     split = cfg["data"]["split"]
     if split not in cfg["data"]["splits"]:
-        raise ValueError(f"data.split={split!r} is not defined in data.splits ({list(cfg['data']['splits'])})")
+        raise ValueError(
+            f"data.split={split!r} is not defined in data.splits ({list(cfg['data']['splits'])})"
+        )
 
 
 def resolve(cfg: dict) -> dict:
@@ -130,34 +127,44 @@ def resolve(cfg: dict) -> dict:
     if exp.get("seed") is None:
         seeds = exp.get("seeds") or {}
         if exp["seed_tag"] not in seeds:
-            raise KeyError(f"experiment.seed is null and seed_tag {exp['seed_tag']!r} is not in experiment.seeds")
+            raise KeyError(
+                f"experiment.seed is null and seed_tag {exp['seed_tag']!r} is not in experiment.seeds"
+            )
         exp["seed"] = seeds[exp["seed_tag"]]
     if not exp.get("name"):
         # Same folder naming as the old SimplifiedMaskRCNN runs: {seed}_{arch}_{strategy}_{split}
-        exp["name"] = "_".join([
-            str(exp["seed_tag"]),
-            cfg["model"]["backbone"]["name"],
-            cfg["adaptation"]["method"],
-            cfg["data"]["split"],
-        ])
+        exp["name"] = "_".join(
+            [
+                str(exp["seed_tag"]),
+                cfg["model"]["backbone"]["name"],
+                cfg["adaptation"]["method"],
+                cfg["data"]["split"],
+            ]
+        )
 
     backbone = cfg["model"]["backbone"]
     if backbone.get("pretrained") and not backbone.get("checkpoint"):
         ckpts = (cfg.get("paths") or {}).get("backbone_checkpoints") or {}
         if backbone["name"] not in ckpts:
-            raise KeyError(f"model.backbone.pretrained is true but no checkpoint for {backbone['name']!r} "
-                           f"in paths.backbone_checkpoints")
+            raise KeyError(
+                f"model.backbone.pretrained is true but no checkpoint for {backbone['name']!r} "
+                f"in paths.backbone_checkpoints"
+            )
         backbone["checkpoint"] = ckpts[backbone["name"]]
     if not backbone.get("pretrained"):
         backbone["checkpoint"] = None
     return cfg
 
 
-def load_config(paths: Iterable[str], overrides: Optional[Iterable[str]] = None, do_resolve: bool = True) -> DotDict:
+def load_config(
+    paths: Iterable[str],
+    overrides: Iterable[str] | None = None,
+    do_resolve: bool = True,
+) -> DotDict:
     merged: dict = {}
     for p in paths:
-        with open(p, "r") as f:
-            merged = deep_merge(merged, coerce_sci_floats(yaml.safe_load(f) or {}))
+        with open(p) as f:
+            merged = deep_merge(merged, yaml.safe_load(f) or {})
     for o in overrides or []:
         apply_override(merged, o)
     validate(merged)

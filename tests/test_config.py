@@ -2,13 +2,21 @@ import os
 
 import pytest
 import yaml
-
-from adapt_itc.config import apply_override, deep_merge, load_config, save_config, to_dotdict
-from adapt_itc.utils.misc import DotDict
 from conftest import REPO_ROOT
 
-CONFIGS = [os.path.join(REPO_ROOT, "configs/paths/local.yaml"),
-           os.path.join(REPO_ROOT, "configs/experiments/maskrcnn_oamtcd.yaml")]
+from adapt_itc.config import (
+    apply_override,
+    deep_merge,
+    load_config,
+    save_config,
+    to_dotdict,
+)
+from adapt_itc.utils.misc import DotDict
+
+CONFIGS = [
+    os.path.join(REPO_ROOT, "configs/paths/local.yaml"),
+    os.path.join(REPO_ROOT, "configs/experiments/maskrcnn_oamtcd.yaml"),
+]
 
 
 def test_defaults_match_old_cli():
@@ -19,18 +27,30 @@ def test_defaults_match_old_cli():
     assert cfg.optim.lr == pytest.approx(1e-4)
     assert cfg.adaptation.method == "full"
     assert cfg.adaptation.layer_decay == 0.75
-    assert cfg.model.backbone.checkpoint is None  # pretrained defaults to False, like --use_pretrained
+    assert (
+        cfg.model.backbone.checkpoint is None
+    )  # pretrained defaults to False, like --use_pretrained
 
 
 def test_nested_dotdict_and_overrides():
-    cfg = load_config(CONFIGS, ["optim.lr=1e-3", "data.split=quarter", "adaptation.method=lora",
-                                "experiment.seed_tag=s2", "model.backbone.pretrained=true",
-                                "model.backbone.name=convnext"])
+    cfg = load_config(
+        CONFIGS,
+        [
+            "optim.lr=1e-3",
+            "data.split=quarter",
+            "adaptation.method=lora",
+            "experiment.seed_tag=s2",
+            "model.backbone.pretrained=true",
+            "model.backbone.name=convnext",
+        ],
+    )
     assert isinstance(cfg.model.backbone, DotDict)
     assert isinstance(cfg.optim.lr, float) and cfg.optim.lr == pytest.approx(1e-3)
     assert cfg.experiment.seed == 4319
     assert cfg.experiment.name == "s2_convnext_lora_quarter"
-    assert cfg.model.backbone.checkpoint.endswith("dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth")
+    assert cfg.model.backbone.checkpoint.endswith(
+        "dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth"
+    )
 
 
 def test_override_types():

@@ -1,4 +1,5 @@
 """ViT / ViTDet backbone pieces (moved from adapt_itc/modules/modules.py; not used by the Mask R-CNN experiment yet)."""
+
 import timm
 import torch
 import torch.nn.functional as F
@@ -88,9 +89,7 @@ class SimpleFeaturePyramid(nn.Module):
         # outputs = {
         #     f"p{idx + 2}": feat for idx, feat in enumerate(results)
         # }
-        outputs = {
-            str(idx): feat for idx, feat in enumerate(results)
-        }
+        outputs = {str(idx): feat for idx, feat in enumerate(results)}
         return outputs
 
 
@@ -102,6 +101,7 @@ class ViTBackbone(nn.Module):
       - automatic pos_embed resizing for different img_size
       - compatible with features_only=True timm wrappers
     """
+
     def __init__(
         self,
         model_name="vit_base_patch16_224",
@@ -130,13 +130,20 @@ class ViTBackbone(nn.Module):
         patch_tok_ckpt = pos_embed_ckpt[:, 1:, :]
 
         old_size = int(patch_tok_ckpt.shape[1] ** 0.5)
-        new_size = int(vit_module.patch_embed.num_patches ** 0.5)
+        new_size = int(vit_module.patch_embed.num_patches**0.5)
 
-        patch_tok_ckpt = patch_tok_ckpt.reshape(1, old_size, old_size, -1).permute(0, 3, 1, 2)
-        patch_tok_resized = F.interpolate(
-            patch_tok_ckpt, size=(new_size, new_size), mode="bicubic", align_corners=False  # mode="bilinear"
+        patch_tok_ckpt = patch_tok_ckpt.reshape(1, old_size, old_size, -1).permute(
+            0, 3, 1, 2
         )
-        patch_tok_resized = patch_tok_resized.permute(0, 2, 3, 1).reshape(1, new_size*new_size, -1)
+        patch_tok_resized = F.interpolate(
+            patch_tok_ckpt,
+            size=(new_size, new_size),
+            mode="bicubic",
+            align_corners=False,  # mode="bilinear"
+        )
+        patch_tok_resized = patch_tok_resized.permute(0, 2, 3, 1).reshape(
+            1, new_size * new_size, -1
+        )
 
         return torch.cat([cls_tok_ckpt, patch_tok_resized], dim=1)
 
@@ -144,15 +151,19 @@ class ViTBackbone(nn.Module):
         """
         Load custom ViT checkpoint (handles arbitrary image sizes and LoRA wrapping)
         """
-        state_dict = torch.load(ckpt_path, map_location="cpu")['teacher']
+        state_dict = torch.load(ckpt_path, map_location="cpu")["teacher"]
         # state_dict = {"model."+k: v for k, v in state_dict.items()}
 
         # vit_module = self._get_vit_module()
 
         # Resize pos_embed if needed
-        if "pos_embed" in state_dict:
-            if state_dict["pos_embed"].shape != self.vit.model.pos_embed.shape:
-                state_dict["pos_embed"] = self._resize_pos_embed(state_dict["pos_embed"], self.vit.model)
+        if (
+            "pos_embed" in state_dict
+            and state_dict["pos_embed"].shape != self.vit.model.pos_embed.shape
+        ):
+            state_dict["pos_embed"] = self._resize_pos_embed(
+                state_dict["pos_embed"], self.vit.model
+            )
 
         # Load weights into the actual ViT module
         missing, unexpected = self.vit.model.load_state_dict(state_dict, strict=False)
@@ -179,6 +190,7 @@ class ViTDetBackbone(nn.Module):
     """
     ViT backbone + Simple FPN
     """
+
     def __init__(
         self,
         img_size=1024,

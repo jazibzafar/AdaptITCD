@@ -7,6 +7,7 @@ These are plain feature extractors: freezing and LoRA are applied afterwards by
 ``adapt_itc.training.strategies`` on the assembled model. The module layout (``self.body`` etc.) is
 kept identical to the old ``adapt_itc/modules/modules.py`` wrappers so state-dict keys match.
 """
+
 import torch
 from torch import nn
 from torchvision.models import resnet50, swin_v2_b
@@ -78,10 +79,10 @@ class TorchvisionSwinV2Backbone(nn.Module):
 
 
 CONVNEXT_SIZES = {
-    "tiny": dict(depths=[3, 3, 9, 3], dims=[96, 192, 384, 768]),
-    "small": dict(depths=[3, 3, 27, 3], dims=[96, 192, 384, 768]),
-    "base": dict(depths=[3, 3, 27, 3], dims=[128, 256, 512, 1024]),
-    "large": dict(depths=[3, 3, 27, 3], dims=[192, 384, 768, 1536]),
+    "tiny": {"depths": [3, 3, 9, 3], "dims": [96, 192, 384, 768]},
+    "small": {"depths": [3, 3, 27, 3], "dims": [96, 192, 384, 768]},
+    "base": {"depths": [3, 3, 27, 3], "dims": [128, 256, 512, 1024]},
+    "large": {"depths": [3, 3, 27, 3], "dims": [192, 384, 768, 1536]},
 }
 
 
@@ -97,9 +98,11 @@ class ConvNeXtBackbone(nn.Module):
         if checkpoint_path:
             state_dict = torch.load(checkpoint_path, map_location="cpu")
             missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
-            _report_load(f"ConvNeXt-{backbone_type}", checkpoint_path, missing, unexpected)
+            _report_load(
+                f"ConvNeXt-{backbone_type}", checkpoint_path, missing, unexpected
+            )
         self.body = base_model
 
     def forward(self, x):
         output_tuple = self.body.get_intermediate_layers(x, n=4, reshape=True)
-        return {k: v for k, v in zip(self.feat_names, output_tuple)}
+        return dict(zip(self.feat_names, output_tuple))

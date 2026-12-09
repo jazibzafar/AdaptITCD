@@ -1,6 +1,7 @@
 import numpy as np
-from archive.test_reading_ckpt import mask_to_polygons
 from pycocotools import mask as mask_utils
+
+from archive.test_reading_ckpt import mask_to_polygons
 
 
 def match_rgb_histogram_with_exclusions(target_image, ref_hist, exclude_values=None):
@@ -47,7 +48,9 @@ def match_rgb_histogram_with_exclusions(target_image, ref_hist, exclude_values=N
                 channel_hist[int(val)] = 0
 
         # 2. Compute target channel histogram and zero out excluded bins
-        target_h, _ = np.histogram(target_channel.flatten(), bins=num_bins, range=(0, num_bins))
+        target_h, _ = np.histogram(
+            target_channel.flatten(), bins=num_bins, range=(0, num_bins)
+        )
         for val in exclude_values:
             if 0 <= val < num_bins:
                 target_h[int(val)] = 0
@@ -123,19 +126,23 @@ def collect_preds(outputs, score_threshold, filter_tree_groups=True):
                 continue
             area = float(mask_binary.sum())
             # append annotations list
-            annotations.append({
-                "id": len(annotations) + 1,
-                "label": label,
-                "box": box.tolist(),
-                "segmentation": segmentation,
-                "area": area,
-                "score": score,
-            })
-        pred_list.append({
-            # "tile": current_tile,
-            "num_detections": len(annotations),
-            "annotations": annotations
-        })
+            annotations.append(
+                {
+                    "id": len(annotations) + 1,
+                    "label": label,
+                    "box": box.tolist(),
+                    "segmentation": segmentation,
+                    "area": area,
+                    "score": score,
+                }
+            )
+        pred_list.append(
+            {
+                # "tile": current_tile,
+                "num_detections": len(annotations),
+                "annotations": annotations,
+            }
+        )
     return pred_list
 
 
@@ -154,11 +161,7 @@ def coco_polygon_to_mask(segmentation, height, width):
     if not segmentation:
         return np.zeros((height, width), dtype=bool)
 
-    rles = mask_utils.frPyObjects(
-        segmentation,
-        height,
-        width
-    )
+    rles = mask_utils.frPyObjects(segmentation, height, width)
 
     rle = mask_utils.merge(rles)
 
@@ -213,26 +216,20 @@ def ensemble_mask_nms(
 
     for output in outputs:
         for ann in output["annotations"]:
-
             if ann["score"] < score_threshold:
                 continue
 
             annotations.append(ann)
 
     if not annotations:
-        return {
-            "num_detections": 0,
-            "annotations": []
-        }
+        return {"num_detections": 0, "annotations": []}
 
     # -------------------------------------------------
     # Sort by confidence (descending)
     # -------------------------------------------------
 
     order = sorted(
-        range(len(annotations)),
-        key=lambda i: annotations[i]["score"],
-        reverse=True
+        range(len(annotations)), key=lambda i: annotations[i]["score"], reverse=True
     )
 
     # -------------------------------------------------
@@ -240,12 +237,7 @@ def ensemble_mask_nms(
     # -------------------------------------------------
 
     masks = [
-        coco_polygon_to_mask(
-            ann["segmentation"],
-            height,
-            width
-        )
-        for ann in annotations
+        coco_polygon_to_mask(ann["segmentation"], height, width) for ann in annotations
     ]
 
     # -------------------------------------------------
@@ -256,7 +248,6 @@ def ensemble_mask_nms(
     suppressed = np.zeros(len(annotations), dtype=bool)
 
     for idx in order:
-
         if suppressed[idx]:
             continue
 
@@ -266,20 +257,14 @@ def ensemble_mask_nms(
         current_label = annotations[idx]["label"]
 
         for other_idx in order:
-
             if other_idx == idx or suppressed[other_idx]:
                 continue
 
             # Class-aware suppression
-            if not class_agnostic:
+            if not class_agnostic and annotations[other_idx]["label"] != current_label:
+                continue
 
-                if annotations[other_idx]["label"] != current_label:
-                    continue
-
-            iou = mask_iou(
-                current_mask,
-                masks[other_idx]
-            )
+            iou = mask_iou(current_mask, masks[other_idx])
 
             if iou >= iou_threshold:
                 suppressed[other_idx] = True
@@ -291,15 +276,10 @@ def ensemble_mask_nms(
     final_annotations = []
 
     for new_id, idx in enumerate(keep):
-
         ann = annotations[idx].copy()
 
         ann["id"] = new_id
 
         final_annotations.append(ann)
 
-    return {
-        "num_detections": len(final_annotations),
-        "annotations": final_annotations
-    }
-
+    return {"num_detections": len(final_annotations), "annotations": final_annotations}

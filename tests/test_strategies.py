@@ -1,13 +1,14 @@
 """Freezing / LLRD / LoRA on the built Mask R-CNN (no training)."""
+
 import pytest
 import torch
+from conftest import ARCHS, make_cfg
 
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
 from adapt_itc.training.optimizers import build_param_groups
 from adapt_itc.training.strategies import apply_adaptation
 from adapt_itc.training.strategies.freezing import count_parameters
 from adapt_itc.training.strategies.lora import scoped_target_regex
-from conftest import ARCHS, make_cfg
 
 BODY = "backbone.body."
 
@@ -20,12 +21,14 @@ def build(arch, method):
 
 
 def archs():
-    return [pytest.param(a, marks=pytest.mark.slow) if a != "resnet50" else a for a in ARCHS]
+    return [
+        pytest.param(a, marks=pytest.mark.slow) if a != "resnet50" else a for a in ARCHS
+    ]
 
 
 @pytest.mark.parametrize("arch", archs())
 def test_full_everything_trainable(arch):
-    model, _, _, summary = build(arch, "full")
+    _model, _, _, summary = build(arch, "full")
     assert summary["parameters"]["frozen"] == 0
 
 
@@ -54,6 +57,7 @@ def test_lora_scope_and_trainability(arch):
 def test_lora_regex_excludes_heads():
     rx = scoped_target_regex(["conv1", "proj"], "backbone.body")
     import re
+
     assert re.fullmatch(rx, "backbone.body.body.conv1")
     assert re.fullmatch(rx, "backbone.body.body.layer1.0.conv1")
     assert not re.fullmatch(rx, "backbone.fpn.inner_blocks.0.conv1")
@@ -69,7 +73,7 @@ def test_lora_adapter_state_roundtrip():
     sd = {k: v.clone() for k, v in model.state_dict().items() if "lora_" in k}
     assert sd
     model2, _, _, _ = build("resnet50", "lora")
-    missing, unexpected = model2.load_state_dict(sd, strict=False)
+    _missing, unexpected = model2.load_state_dict(sd, strict=False)
     assert not unexpected
     for k, v in sd.items():
         assert torch.equal(model2.state_dict()[k], v)
@@ -79,15 +83,19 @@ def test_lora_adapter_state_roundtrip():
 def test_llrd_groups(arch):
     model, spec, cfg, _ = build(arch, "full")
     groups, table = build_param_groups(model, cfg, spec)
-    assert {id(p) for g in groups for p in g["params"]} == {id(p) for p in model.parameters()}
+    assert {id(p) for g in groups for p in g["params"]} == {
+        id(p) for p in model.parameters()
+    }
     base = cfg.optim.lr
-    for name, (lr, wd) in table.items():
+    for name, (lr, _wd) in table.items():
         if not name.startswith(BODY):
             assert lr == pytest.approx(base), name
         assert lr <= base * (1 + 1e-12)
     # deepest stage of the body is never decayed more than the stem
     stem_lrs = [lr for n, (lr, _) in table.items() if n.startswith(BODY)]
-    assert min(stem_lrs) == pytest.approx(base * cfg.adaptation.layer_decay ** (spec.num_layers - 1))
+    assert min(stem_lrs) == pytest.approx(
+        base * cfg.adaptation.layer_decay ** (spec.num_layers - 1)
+    )
 
 
 @pytest.mark.parametrize("method", ["frozen", "lora"])
@@ -103,4 +111,9 @@ def test_count_parameters():
     lin = torch.nn.Linear(10, 10)
     lin.bias.requires_grad = False
     c = count_parameters(lin)
-    assert c == {"total": 110, "trainable": 100, "frozen": 10, "pct_trainable": pytest.approx(90.9091, abs=1e-3)}
+    assert c == {
+        "total": 110,
+        "trainable": 100,
+        "frozen": 10,
+        "pct_trainable": pytest.approx(90.9091, abs=1e-3),
+    }

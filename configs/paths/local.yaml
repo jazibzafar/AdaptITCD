@@ -1,13 +1,13 @@
 # Machine-specific locations. Copy and edit this file per machine; experiment configs never repeat these.
 paths:
-  output_root: /data_hdd/jazibmodels/Fine_Tuning_Strategies/
+  output_root: /mnt/cluster/data_hdd/jazibmodels/Fine_Tuning_Strategies/
   backbone_checkpoints:
-    resnet50: /data_hdd/jazibmodels/RSFMCheckpoints/DeepForest_R50.pt
-    swin: /data_hdd/jazibmodels/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth
-    convnext: /data_hdd/jazibmodels/RSFMCheckpoints/dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth
+    resnet50: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/DeepForest_R50.pt
+    swin: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth
+    convnext: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth
 
 data:
-  root: /data_hdd/jazibsdata/oam-tcd-coco-style-1024/   # alt: /data_local_ssd/oam-tcd/
+  root: /mnt/cluster/data_hdd/jazibsdata/oam-tcd-coco-style-1024/   # alt: /data_local_ssd/oam-tcd/
 
 predict:
-  candidate_image: /data_hdd/jazibsdata/oam-tcd-coco-style-1024/candidate_img/tile_93_1024_0.tif
+  candidate_image: /mnt/cluster/data_hdd/jazibsdata/oam-tcd-coco-style-1024/candidate_img/tile_93_1024_0.tif

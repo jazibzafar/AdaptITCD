@@ -3,7 +3,6 @@
 This is the single place a Mask R-CNN is constructed (training and prediction both call it).
 Adaptation (freezing / LoRA) is applied afterwards by ``adapt_itc.training.strategies``.
 """
-from typing import Optional, Tuple
 
 from torch import nn
 from torchvision.models.detection import MaskRCNN
@@ -35,7 +34,9 @@ class BackboneWithFPN(nn.Module):
         return x
 
 
-def build_mask_rcnn(model_cfg, checkpoint_path: Optional[str] = "from_cfg") -> Tuple[MaskRCNN, BackboneSpec]:
+def build_mask_rcnn(
+    model_cfg, checkpoint_path: str | None = "from_cfg"
+) -> tuple[MaskRCNN, BackboneSpec]:
     """Build Mask R-CNN from the ``model`` section of the config.
 
     ``checkpoint_path`` defaults to ``model_cfg.backbone.checkpoint``; pass ``None`` to skip loading
@@ -45,11 +46,17 @@ def build_mask_rcnn(model_cfg, checkpoint_path: Optional[str] = "from_cfg") -> T
     spec = get_backbone_spec(backbone_cfg["name"])
     if checkpoint_path == "from_cfg":
         checkpoint_path = backbone_cfg.get("checkpoint")
-    body = spec.builder(checkpoint_path=checkpoint_path, **(backbone_cfg.get("kwargs") or {}))
+    body = spec.builder(
+        checkpoint_path=checkpoint_path, **(backbone_cfg.get("kwargs") or {})
+    )
     backbone = BackboneWithFPN(body=body)
 
-    anchor_sizes = tuple((int(s),) for s in model_cfg.get("anchor_sizes", [32, 64, 128, 256]))
-    aspect_ratios = (tuple(float(a) for a in model_cfg.get("aspect_ratios", [0.5, 1.0, 2.0])),) * len(anchor_sizes)
+    anchor_sizes = tuple(
+        (int(s),) for s in model_cfg.get("anchor_sizes", [32, 64, 128, 256])
+    )
+    aspect_ratios = (
+        tuple(float(a) for a in model_cfg.get("aspect_ratios", [0.5, 1.0, 2.0])),
+    ) * len(anchor_sizes)
     anchor_generator = AnchorGenerator(sizes=anchor_sizes, aspect_ratios=aspect_ratios)
 
     model = MaskRCNN(

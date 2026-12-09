@@ -13,4 +13,4 @@ def get_engine_cls(task: str):
     return ENGINES[task]
 
 
-__all__ = ["BaseEngine", "InstanceSegEngine", "ENGINES", "get_engine_cls"]
+__all__ = ["ENGINES", "BaseEngine", "InstanceSegEngine", "get_engine_cls"]

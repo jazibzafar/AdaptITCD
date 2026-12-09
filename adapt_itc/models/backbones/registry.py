@@ -11,37 +11,49 @@ including two known bugs (to be fixed in a separate commit):
   * resnet50: ``"conv1"``/``"bn1"`` are substring matches, so every bottleneck's conv1/bn1 gets id 0;
   * convnext: ``downsample_layers.1-3`` and the final norm fall through to the top id (full LR).
 """
+
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Tuple
 
 from torch import nn
 
-from adapt_itc.models.backbones.custom import ConvNeXtBackbone, ResNet50Backbone, TorchvisionSwinV2Backbone
+from adapt_itc.models.backbones.custom import (
+    ConvNeXtBackbone,
+    ResNet50Backbone,
+    TorchvisionSwinV2Backbone,
+)
 
 NUM_LLRD_LAYERS = 6
 
 
-def _substring_layer_id(mapping: Dict[str, int], default: int) -> Callable[[str], int]:
+def _substring_layer_id(mapping: dict[str, int], default: int) -> Callable[[str], int]:
     def layer_id_fn(name: str) -> int:
         return next((val for key, val in mapping.items() if key in name), default)
+
     return layer_id_fn
 
 
 @dataclass(frozen=True)
 class BackboneSpec:
     name: str
-    builder: Callable[..., nn.Module]      # builder(checkpoint_path=..., **kwargs) -> feature extractor
+    builder: Callable[
+        ..., nn.Module
+    ]  # builder(checkpoint_path=..., **kwargs) -> feature extractor
     layer_id_fn: Callable[[str], int]
     num_layers: int
-    lora_targets: Tuple[str, ...]          # module-name suffixes PEFT should adapt inside the body
+    lora_targets: tuple[
+        str, ...
+    ]  # module-name suffixes PEFT should adapt inside the body
 
 
-BACKBONES: Dict[str, BackboneSpec] = {
+BACKBONES: dict[str, BackboneSpec] = {
     "resnet50": BackboneSpec(
         name="resnet50",
         builder=ResNet50Backbone,
         layer_id_fn=_substring_layer_id(
-            {"conv1": 0, "bn1": 0, "layer1": 1, "layer2": 2, "layer3": 3, "layer4": 4}, NUM_LLRD_LAYERS - 1),
+            {"conv1": 0, "bn1": 0, "layer1": 1, "layer2": 2, "layer3": 3, "layer4": 4},
+            NUM_LLRD_LAYERS - 1,
+        ),
         num_layers=NUM_LLRD_LAYERS,
         lora_targets=("conv1", "conv2", "conv3"),
     ),
@@ -49,8 +61,15 @@ BACKBONES: Dict[str, BackboneSpec] = {
         name="convnext",
         builder=ConvNeXtBackbone,
         layer_id_fn=_substring_layer_id(
-            {"downsample_layers.0": 0, "stages.0": 1, "stages.1": 2, "stages.2": 3, "stages.3": 4},
-            NUM_LLRD_LAYERS - 1),
+            {
+                "downsample_layers.0": 0,
+                "stages.0": 1,
+                "stages.1": 2,
+                "stages.2": 3,
+                "stages.3": 4,
+            },
+            NUM_LLRD_LAYERS - 1,
+        ),
         num_layers=NUM_LLRD_LAYERS,
         lora_targets=("pwconv1", "pwconv2"),
     ),
@@ -58,8 +77,18 @@ BACKBONES: Dict[str, BackboneSpec] = {
         name="swin",
         builder=TorchvisionSwinV2Backbone,
         layer_id_fn=_substring_layer_id(
-            {"features.0": 0, "features.1": 1, "features.2": 1, "features.3": 2, "features.4": 2,
-             "features.5": 3, "features.6": 3, "features.7": 4}, NUM_LLRD_LAYERS - 1),
+            {
+                "features.0": 0,
+                "features.1": 1,
+                "features.2": 1,
+                "features.3": 2,
+                "features.4": 2,
+                "features.5": 3,
+                "features.6": 3,
+                "features.7": 4,
+            },
+            NUM_LLRD_LAYERS - 1,
+        ),
         num_layers=NUM_LLRD_LAYERS,
         lora_targets=("qkv", "proj"),
     ),
@@ -72,5 +101,5 @@ def get_backbone_spec(name: str) -> BackboneSpec:
     return BACKBONES[name]
 
 
-def available_backbones() -> List[str]:
+def available_backbones() -> list[str]:
     return list(BACKBONES)

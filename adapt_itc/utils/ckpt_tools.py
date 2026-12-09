@@ -1,20 +1,21 @@
-import numpy as np
-from collections import OrderedDict
 import os
+from collections import OrderedDict
+
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
 from adapt_itc.utils.io import write_dict_to_yaml
 
 
 def replace_prefix(text, prefix_add, prefix_rem):
     if text.startswith(prefix_rem):
-        return prefix_add + text[len(prefix_rem):]
+        return prefix_add + text[len(prefix_rem) :]
     return text
 
 
 def model_replace_prefix(in_state_dict, prefix_add, prefix_rem):
     pairings = [
         (src_key, replace_prefix(src_key, prefix_add, prefix_rem))
-        for src_key in in_state_dict.keys()
+        for src_key in in_state_dict
     ]
     if all(src_key == dest_key for src_key, dest_key in pairings):
         # Nothing to rename: return the input unchanged (used to return None, which crashed load_state_dict).
@@ -28,7 +29,7 @@ def model_replace_prefix(in_state_dict, prefix_add, prefix_rem):
 
 def acc_event_to_dict(path_event, dict_in):
     ea = EventAccumulator(path_event).Reload()
-    tags = ea.Tags()['scalars']
+    tags = ea.Tags()["scalars"]
 
     for tag in tags:
         tag_values = []
@@ -46,7 +47,7 @@ def event_to_yml(path):
     ignore = "hparams.yaml"
     stat_dict = {}
     for dname in os.listdir(path):
-        if not dname == ignore:
+        if dname != ignore:
             path_event = os.path.join(path, dname)
             acc_event_to_dict(path_event, stat_dict)
     write_file = os.path.join(path, "stats.yaml")

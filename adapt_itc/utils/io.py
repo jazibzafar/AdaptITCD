@@ -1,19 +1,21 @@
-import yaml
 import csv
 import shutil
-import torch
+
 import numpy as np
+import torch
+import yaml
 
 
 def yaml_to_dict_parser(file):
-    with open(file, 'r') as f:
+    with open(file) as f:
         yml_params = yaml.safe_load(f)
     return yml_params
 
 
 def write_dict_to_yaml(yaml_file, dict_in, default_flow_style=False):
-    with open(yaml_file, 'w') as outfile:
+    with open(yaml_file, "w") as outfile:
         yaml.dump(dict_in, outfile, default_flow_style=default_flow_style)
+
 
 def make_yaml_safe(data):
     """
@@ -35,7 +37,7 @@ def make_yaml_safe(data):
 
 
 def write_dict_to_csv(file_to_write, dict_to_write):
-    with open(file_to_write, 'w') as csv_file:
+    with open(file_to_write, "w") as csv_file:
         writer = csv.writer(csv_file)
         for key, value in dict_to_write.items():
             writer.writerow([key, value])

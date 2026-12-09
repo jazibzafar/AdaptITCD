@@ -102,9 +102,7 @@ class SimpleFeaturePyramid(nn.Module):
         # outputs = {
         #     f"p{idx + 2}": feat for idx, feat in enumerate(results)
         # }
-        outputs = {
-            str(idx): feat for idx, feat in enumerate(results)
-        }
+        outputs = {str(idx): feat for idx, feat in enumerate(results)}
         return outputs
 
 
@@ -116,6 +114,7 @@ class ViTBackbone(nn.Module):
       - automatic pos_embed resizing for different img_size
       - compatible with features_only=True timm wrappers
     """
+
     def __init__(
         self,
         model_name="vit_base_patch16_224",
@@ -144,13 +143,20 @@ class ViTBackbone(nn.Module):
         patch_tok_ckpt = pos_embed_ckpt[:, 1:, :]
 
         old_size = int(patch_tok_ckpt.shape[1] ** 0.5)
-        new_size = int(vit_module.patch_embed.num_patches ** 0.5)
+        new_size = int(vit_module.patch_embed.num_patches**0.5)
 
-        patch_tok_ckpt = patch_tok_ckpt.reshape(1, old_size, old_size, -1).permute(0, 3, 1, 2)
-        patch_tok_resized = F.interpolate(
-            patch_tok_ckpt, size=(new_size, new_size), mode="bicubic", align_corners=False  # mode="bilinear"
+        patch_tok_ckpt = patch_tok_ckpt.reshape(1, old_size, old_size, -1).permute(
+            0, 3, 1, 2
         )
-        patch_tok_resized = patch_tok_resized.permute(0, 2, 3, 1).reshape(1, new_size*new_size, -1)
+        patch_tok_resized = F.interpolate(
+            patch_tok_ckpt,
+            size=(new_size, new_size),
+            mode="bicubic",
+            align_corners=False,  # mode="bilinear"
+        )
+        patch_tok_resized = patch_tok_resized.permute(0, 2, 3, 1).reshape(
+            1, new_size * new_size, -1
+        )
 
         return torch.cat([cls_tok_ckpt, patch_tok_resized], dim=1)
 
@@ -158,15 +164,19 @@ class ViTBackbone(nn.Module):
         """
         Load custom ViT checkpoint (handles arbitrary image sizes and LoRA wrapping)
         """
-        state_dict = torch.load(ckpt_path, map_location="cpu")['teacher']
+        state_dict = torch.load(ckpt_path, map_location="cpu")["teacher"]
         # state_dict = {"model."+k: v for k, v in state_dict.items()}
 
         # vit_module = self._get_vit_module()
 
         # Resize pos_embed if needed
-        if "pos_embed" in state_dict:
-            if state_dict["pos_embed"].shape != self.vit.model.pos_embed.shape:
-                state_dict["pos_embed"] = self._resize_pos_embed(state_dict["pos_embed"], self.vit.model)
+        if (
+            "pos_embed" in state_dict
+            and state_dict["pos_embed"].shape != self.vit.model.pos_embed.shape
+        ):
+            state_dict["pos_embed"] = self._resize_pos_embed(
+                state_dict["pos_embed"], self.vit.model
+            )
 
         # Load weights into the actual ViT module
         missing, unexpected = self.vit.model.load_state_dict(state_dict, strict=False)
@@ -193,6 +203,7 @@ class ViTDetBackbone(nn.Module):
     """
     ViT backbone + Simple FPN
     """
+
     def __init__(
         self,
         img_size=1024,
@@ -222,7 +233,7 @@ class ResNet50Backbone(nn.Module):
         base_model = resnet50(weights=None)
 
         if checkpoint_path:
-            state_dict = torch.load(checkpoint_path, map_location='cpu')
+            state_dict = torch.load(checkpoint_path, map_location="cpu")
             state_dict = model_replace_prefix(state_dict, "", "backbone.body.")
             missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
             print(f"Custom weights loaded from {checkpoint_path}")
@@ -230,14 +241,18 @@ class ResNet50Backbone(nn.Module):
             print("Unexpected keys:", unexpected)
 
         # ResNet stages: layer1=1/4, layer2=1/8, layer3=1/16, layer4=1/32
-        return_nodes = {'layer1': '0', 'layer2': '1', 'layer3': '2', 'layer4': '3'}
+        return_nodes = {"layer1": "0", "layer2": "1", "layer3": "2", "layer4": "3"}
         # ResNet50 out_channels for these layers are [256, 512, 1024, 2048]
         self.body = create_feature_extractor(base_model, return_nodes=return_nodes)
         self.out_channels = [256, 512, 1024, 2048]
 
         if apply_lora:
             lora_config = LoraConfig(
-               r=lora_rank, lora_alpha=32, target_modules=["conv1", "conv2", "conv3"], lora_dropout=0.05, bias="none",
+                r=lora_rank,
+                lora_alpha=32,
+                target_modules=["conv1", "conv2", "conv3"],
+                lora_dropout=0.05,
+                bias="none",
             )
             self.body = get_peft_model(self.body, lora_config)
             print("LoRA applied successfully")
@@ -257,7 +272,7 @@ class TorchvisionSwinV2Backbone(nn.Module):
 
         base_model = swin_v2_b(weights=None)
         if checkpoint_path:
-            state_dict = torch.load(checkpoint_path, map_location='cpu')
+            state_dict = torch.load(checkpoint_path, map_location="cpu")
             state_dict = model_replace_prefix(state_dict, "", "backbone.backbone.")
             missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
             print(f"Custom weights loaded from {checkpoint_path}")
@@ -266,7 +281,11 @@ class TorchvisionSwinV2Backbone(nn.Module):
 
         if apply_lora:
             lora_config = LoraConfig(
-               r=lora_rank, lora_alpha=32, target_modules=["qkv", "proj"], lora_dropout=0.05, bias="none",
+                r=lora_rank,
+                lora_alpha=32,
+                target_modules=["qkv", "proj"],
+                lora_dropout=0.05,
+                bias="none",
             )
             base_model = get_peft_model(base_model, lora_config)
             print("LoRA applied successfully")
@@ -304,23 +323,35 @@ class TorchvisionSwinV2Backbone(nn.Module):
 
 
 class ConvNeXtBackbone(nn.Module):
-    def __init__(self, backbone_type='small', checkpoint_path=None, apply_lora=False, lora_rank=16):
+    def __init__(
+        self,
+        backbone_type="small",
+        checkpoint_path=None,
+        apply_lora=False,
+        lora_rank=16,
+    ):
         super().__init__()
         self.backbone_type = backbone_type
         self.body_params = self.get_depth_and_dims(self.backbone_type)
         base_model = ConvNeXt(**self.body_params)
-        self.depths = self.body_params['depths']
-        self.out_channels = self.body_params['dims']
-        self.feat_names = ['0', '1', '2', '3']
+        self.depths = self.body_params["depths"]
+        self.out_channels = self.body_params["dims"]
+        self.feat_names = ["0", "1", "2", "3"]
         if checkpoint_path:
-            state_dict = torch.load(checkpoint_path, map_location='cpu')
+            state_dict = torch.load(checkpoint_path, map_location="cpu")
             missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
-            print(f"ConvNext-{self.backbone_type} weights loaded from {checkpoint_path}")
+            print(
+                f"ConvNext-{self.backbone_type} weights loaded from {checkpoint_path}"
+            )
             print("Missing keys:", missing)
             print("Unexpected keys:", unexpected)
         if apply_lora:
             lora_config = LoraConfig(
-               r=lora_rank, lora_alpha=32, target_modules=["pwconv1", "pwconv2"], lora_dropout=0.05, bias="none",
+                r=lora_rank,
+                lora_alpha=32,
+                target_modules=["pwconv1", "pwconv2"],
+                lora_dropout=0.05,
+                bias="none",
             )
             base_model = get_peft_model(base_model, lora_config)
             print("LoRA applied successfully")
@@ -329,10 +360,12 @@ class ConvNeXtBackbone(nn.Module):
 
     @staticmethod
     def get_depth_and_dims(backbone_type):
-        convnext_sizes = {"tiny": dict(depths=[3, 3, 9, 3], dims=[96, 192, 384, 768]),
-                          "small": dict(depths=[3, 3, 27, 3], dims=[96, 192, 384, 768]),
-                          "base": dict(depths=[3, 3, 27, 3], dims=[128, 256, 512, 1024]),
-                          "large": dict(depths=[3, 3, 27, 3], dims=[192, 384, 768, 1536])}
+        convnext_sizes = {
+            "tiny": {"depths": [3, 3, 9, 3], "dims": [96, 192, 384, 768]},
+            "small": {"depths": [3, 3, 27, 3], "dims": [96, 192, 384, 768]},
+            "base": {"depths": [3, 3, 27, 3], "dims": [128, 256, 512, 1024]},
+            "large": {"depths": [3, 3, 27, 3], "dims": [192, 384, 768, 1536]},
+        }
         return convnext_sizes[backbone_type]
 
     def freeze_parameters(self):
@@ -341,7 +374,7 @@ class ConvNeXtBackbone(nn.Module):
 
     def forward(self, x):
         output_tuple = self.body.get_intermediate_layers(x, n=4, reshape=True)
-        return {k: v for k, v in zip(self.feat_names, output_tuple)}
+        return dict(zip(self.feat_names, output_tuple))
 
 
 class BackboneWithFPN(nn.Module):

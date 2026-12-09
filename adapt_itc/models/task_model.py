@@ -4,7 +4,8 @@ Engines and evaluation code depend only on this contract, never on library-speci
 torchvision's ``MaskRCNN`` already satisfies the instance-segmentation form, so it needs no adapter;
 Hugging Face / smp models get a thin adapter in ``models/integrations/<library>/``.
 """
-from typing import Dict, List, Optional, Protocol, runtime_checkable
+
+from typing import Protocol, runtime_checkable
 
 from torch import Tensor
 
@@ -15,7 +16,9 @@ class TaskModel(Protocol):
 
     def eval(self): ...
 
-    def __call__(self, images: List[Tensor], targets: Optional[List[Dict[str, Tensor]]] = None):
+    def __call__(
+        self, images: list[Tensor], targets: list[dict[str, Tensor]] | None = None
+    ):
         """
         Train mode (``targets`` given): return ``dict[str, Tensor]`` of losses; the engine sums them.
         Eval mode: return one dict per image.

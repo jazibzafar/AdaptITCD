@@ -1,6 +1,7 @@
 """Thin PEFT LoRA wrapper that works on any ``nn.Module`` (no ``PeftModel`` wrapping)."""
+
 import re
-from typing import Iterable, List
+from collections.abc import Iterable
 
 from peft import LoraConfig, inject_adapter_in_model
 from torch import nn
@@ -23,7 +24,7 @@ def apply_lora(
     alpha: float,
     dropout: float,
     scope_prefix: str = "backbone.body",
-) -> List[str]:
+) -> list[str]:
     """Inject LoRA adapters in place and return the names of the adapted modules.
 
     Note: PEFT's injection marks only the adapter parameters as trainable (everything else is frozen);
@@ -37,9 +38,17 @@ def apply_lora(
         target_modules=scoped_target_regex(target_modules, scope_prefix),
     )
     inject_adapter_in_model(config, model)
-    adapted = sorted({name.rsplit(".lora_A", 1)[0] for name, _ in model.named_modules() if name.endswith(".lora_A")})
+    adapted = sorted(
+        {
+            name.rsplit(".lora_A", 1)[0]
+            for name, _ in model.named_modules()
+            if name.endswith(".lora_A")
+        }
+    )
     if not adapted:
-        raise RuntimeError(f"LoRA matched no modules for targets {list(target_modules)} under {scope_prefix!r}")
+        raise RuntimeError(
+            f"LoRA matched no modules for targets {list(target_modules)} under {scope_prefix!r}"
+        )
     return adapted
 
 

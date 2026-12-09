@@ -1,12 +1,17 @@
 """Smoke test of the TaskModel contract: one train and one eval forward per backbone and method."""
+
 import pytest
 import torch
+from conftest import ARCHS, METHODS, make_cfg, synthetic_batch
 
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
 from adapt_itc.training.strategies import apply_adaptation
-from conftest import ARCHS, METHODS, make_cfg, synthetic_batch
 
-CASES = [pytest.param(a, m, marks=pytest.mark.slow) if a != "resnet50" else (a, m) for a in ARCHS for m in METHODS]
+CASES = [
+    pytest.param(a, m, marks=pytest.mark.slow) if a != "resnet50" else (a, m)
+    for a in ARCHS
+    for m in METHODS
+]
 
 
 @pytest.mark.parametrize("arch,method", CASES)
@@ -18,7 +23,13 @@ def test_train_and_eval_forward(arch, method):
 
     model.train()
     losses = model(images, targets)
-    assert {"loss_classifier", "loss_box_reg", "loss_mask", "loss_objectness", "loss_rpn_box_reg"} <= set(losses)
+    assert {
+        "loss_classifier",
+        "loss_box_reg",
+        "loss_mask",
+        "loss_objectness",
+        "loss_rpn_box_reg",
+    } <= set(losses)
     total = sum(losses.values())
     assert torch.isfinite(total)
     total.backward()

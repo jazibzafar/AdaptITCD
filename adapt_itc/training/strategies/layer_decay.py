@@ -3,16 +3,24 @@
 LR_i = base_lr * layer_decay ** (num_layers - 1 - i). Parameters outside the backbone body (neck,
 RPN, heads) get the top layer id, i.e. the full base LR.
 """
-from typing import Callable, Dict, List, Tuple
+
+from collections.abc import Callable
 
 from torch import nn
 
 NO_DECAY_KEYWORDS = (
-    "norm", "bn", "ln", "gn",                   # normalization
-    "pos_embed", "position_embedding",          # positional info
-    "rel_pos", "relative_position",             # Swin/ViT variants
-    "cls_token", "mask_token", "dist_token",    # special tokens
-    "logit_scale",                              # CLIP/timm models
+    "norm",
+    "bn",
+    "ln",
+    "gn",  # normalization
+    "pos_embed",
+    "position_embedding",  # positional info
+    "rel_pos",
+    "relative_position",  # Swin/ViT variants
+    "cls_token",
+    "mask_token",
+    "dist_token",  # special tokens
+    "logit_scale",  # CLIP/timm models
 )
 
 
@@ -24,10 +32,12 @@ def no_weight_decay(name: str, param) -> bool:
     return any(k in name for k in NO_DECAY_KEYWORDS)
 
 
-ParamTable = Dict[str, Tuple[float, float]]  # param name -> (lr, weight_decay)
+ParamTable = dict[str, tuple[float, float]]  # param name -> (lr, weight_decay)
 
 
-def build_simple_param_groups(model: nn.Module, lr: float, weight_decay: float) -> Tuple[List[dict], ParamTable]:
+def build_simple_param_groups(
+    model: nn.Module, lr: float, weight_decay: float
+) -> tuple[list[dict], ParamTable]:
     """Two groups: decay / no-decay, same LR. Only trainable parameters are included."""
     decay, no_decay, table = [], [], {}
     for name, param in model.named_parameters():
@@ -54,7 +64,7 @@ def build_layer_decay_param_groups(
     num_layers: int,
     layer_id_fn: Callable[[str], int],
     backbone_prefix: str = "backbone.body.",
-) -> Tuple[List[dict], ParamTable]:
+) -> tuple[list[dict], ParamTable]:
     """LLRD groups keyed by (layer id, decay/no-decay). Only trainable parameters are included.
 
     ``layer_id_fn`` gets the name with ``backbone_prefix`` stripped; names outside the prefix get
@@ -62,16 +72,18 @@ def build_layer_decay_param_groups(
     """
     top = num_layers - 1
     scales = {i: layer_decay ** (top - i) for i in range(num_layers)}
-    groups: Dict[str, dict] = {}
+    groups: dict[str, dict] = {}
     table: ParamTable = {}
     for name, param in model.named_parameters():
         if not param.requires_grad:
             continue
         decay_type = "no_decay" if no_weight_decay(name, param) else "decay"
         if name.startswith(backbone_prefix):
-            layer_id = layer_id_fn(name[len(backbone_prefix):])
+            layer_id = layer_id_fn(name[len(backbone_prefix) :])
             if not 0 <= layer_id <= top:
-                raise ValueError(f"layer_id_fn returned {layer_id} for {name}; expected 0..{top}")
+                raise ValueError(
+                    f"layer_id_fn returned {layer_id} for {name}; expected 0..{top}"
+                )
             group_name = f"body_layer_{layer_id}_{decay_type}"
         else:
             layer_id = top
@@ -79,16 +91,23 @@ def build_layer_decay_param_groups(
         lr = base_lr * scales[layer_id]
         wd = 0.0 if decay_type == "no_decay" else weight_decay
         if group_name not in groups:
-            groups[group_name] = {"params": [], "lr": lr, "weight_decay": wd, "name": group_name}
+            groups[group_name] = {
+                "params": [],
+                "lr": lr,
+                "weight_decay": wd,
+                "name": group_name,
+            }
         groups[group_name]["params"].append(param)
         table[name] = (lr, wd)
     return list(groups.values()), table
 
 
-def describe_param_groups(groups: List[dict]) -> str:
+def describe_param_groups(groups: list[dict]) -> str:
     lines = ["--- OPTIMIZER PARAMETER GROUPS ---"]
     for g in groups:
         n = sum(p.numel() for p in g["params"])
-        lines.append(f"{g.get('name', '?'):<28} | LR: {g['lr']:.2e} | WD: {g['weight_decay']:.2g} "
-                     f"| tensors: {len(g['params']):>4} | params: {n:,}")
+        lines.append(
+            f"{g.get('name', '?'):<28} | LR: {g['lr']:.2e} | WD: {g['weight_decay']:.2g} "
+            f"| tensors: {len(g['params']):>4} | params: {n:,}"
+        )
     return "\n".join(lines)

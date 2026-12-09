@@ -3,6 +3,7 @@
 Task engines (``InstanceSegEngine``, later ``SemanticSegEngine`` ...) subclass this and add their own
 validation/test steps and metrics. The engine never builds models, datasets or writes files.
 """
+
 import lightning as L
 
 from adapt_itc.config import to_plain
@@ -26,13 +27,29 @@ class BaseEngine(L.LightningModule):
         images, targets = batch
         loss_dict = self.model(images, targets)
         loss = sum(loss_dict.values())
-        self.log_dict({k: v.detach() for k, v in loss_dict.items()}, prog_bar=False, on_step=False, on_epoch=True)
-        self.log("train/loss", loss.detach(), prog_bar=True, on_step=False, on_epoch=True)
+        self.log_dict(
+            {k: v.detach() for k, v in loss_dict.items()},
+            prog_bar=False,
+            on_step=False,
+            on_epoch=True,
+        )
+        self.log(
+            "train/loss", loss.detach(), prog_bar=True, on_step=False, on_epoch=True
+        )
         return loss
 
     def configure_optimizers(self):
         optimizer = build_optimizer(self.model, self.cfg, self.spec)
-        scheduler = warmup_cosine(optimizer, total_steps=self.trainer.estimated_stepping_batches,
-                                  warmup_frac=float(self.cfg.optim.get("warmup_frac", 0.1)))
-        return {"optimizer": optimizer,
-                "lr_scheduler": {"scheduler": scheduler, "interval": "step", "frequency": 1}}
+        scheduler = warmup_cosine(
+            optimizer,
+            total_steps=self.trainer.estimated_stepping_batches,
+            warmup_frac=float(self.cfg.optim.get("warmup_frac", 0.1)),
+        )
+        return {
+            "optimizer": optimizer,
+            "lr_scheduler": {
+                "scheduler": scheduler,
+                "interval": "step",
+                "frequency": 1,
+            },
+        }

@@ -6,12 +6,18 @@
 | frozen | frozen                                 | trainable          | decay/no-decay AdamW |
 | lora   | base frozen, LoRA adapters trainable   | trainable          | decay/no-decay AdamW |
 """
-from typing import Any, Dict
+
+from typing import Any
 
 from torch import nn
 
 from adapt_itc.models.backbones.registry import BackboneSpec
-from adapt_itc.training.strategies.freezing import count_parameters, freeze, set_requires_grad, unfreeze
+from adapt_itc.training.strategies.freezing import (
+    count_parameters,
+    freeze,
+    set_requires_grad,
+    unfreeze,
+)
 from adapt_itc.training.strategies.lora import apply_lora, is_lora_param
 
 
@@ -19,12 +25,16 @@ def _get_module(model: nn.Module, dotted: str) -> nn.Module:
     return model.get_submodule(dotted.rstrip("."))
 
 
-def apply_adaptation(model: nn.Module, adaptation_cfg, spec: BackboneSpec,
-                     body_prefix: str = "backbone.body") -> Dict[str, Any]:
+def apply_adaptation(
+    model: nn.Module,
+    adaptation_cfg,
+    spec: BackboneSpec,
+    body_prefix: str = "backbone.body",
+) -> dict[str, Any]:
     """Set trainability (and inject LoRA) in place. Returns a summary for the run metadata."""
     method = adaptation_cfg["method"]
     body = _get_module(model, body_prefix)
-    summary: Dict[str, Any] = {"method": method}
+    summary: dict[str, Any] = {"method": method}
 
     if method == "full":
         unfreeze(model)
@@ -63,4 +73,11 @@ def apply_adaptation(model: nn.Module, adaptation_cfg, spec: BackboneSpec,
     return summary
 
 
-__all__ = ["apply_adaptation", "apply_lora", "count_parameters", "freeze", "unfreeze", "set_requires_grad"]
+__all__ = [
+    "apply_adaptation",
+    "apply_lora",
+    "count_parameters",
+    "freeze",
+    "set_requires_grad",
+    "unfreeze",
+]

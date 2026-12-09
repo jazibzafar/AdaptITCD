@@ -1,5 +1,4 @@
 """Freezing utilities. They work on any ``nn.Module``; pass the submodule to (un)freeze directly."""
-from typing import Dict
 
 from torch import nn
 
@@ -17,7 +16,7 @@ def unfreeze(module: nn.Module) -> None:
     set_requires_grad(module, True)
 
 
-def count_parameters(model: nn.Module) -> Dict[str, float]:
+def count_parameters(model: nn.Module) -> dict[str, float]:
     """Total / trainable / frozen parameter counts (shared parameters counted once)."""
     total = trainable = 0
     for p in model.parameters():  # .parameters() de-duplicates shared tensors

@@ -1,4 +1,5 @@
 """Optimizer and LR schedule construction from config."""
+
 import math
 
 from torch import nn
@@ -13,7 +14,9 @@ from adapt_itc.training.strategies.layer_decay import (
 )
 
 
-def build_param_groups(model: nn.Module, cfg, spec: BackboneSpec, backbone_prefix: str = "backbone.body."):
+def build_param_groups(
+    model: nn.Module, cfg, spec: BackboneSpec, backbone_prefix: str = "backbone.body."
+):
     """Returns (param_groups, {param_name: (lr, weight_decay)})."""
     lr = float(cfg.optim.lr)
     wd = float(cfg.optim.weight_decay)
@@ -33,7 +36,9 @@ def build_param_groups(model: nn.Module, cfg, spec: BackboneSpec, backbone_prefi
     raise ValueError(f"Unknown adaptation method: {method!r}")
 
 
-def build_optimizer(model: nn.Module, cfg, spec: BackboneSpec, verbose: bool = True) -> AdamW:
+def build_optimizer(
+    model: nn.Module, cfg, spec: BackboneSpec, verbose: bool = True
+) -> AdamW:
     groups, _ = build_param_groups(model, cfg, spec)
     groups = [g for g in groups if g["params"]]
     if verbose:
@@ -49,7 +54,9 @@ def warmup_cosine(optimizer, total_steps: int, warmup_frac: float = 0.1) -> Lamb
     def lr_lambda(current_step):
         if current_step < warmup_steps:
             return float(current_step) / float(max(1, warmup_steps))
-        progress = float(current_step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+        progress = float(current_step - warmup_steps) / float(
+            max(1, total_steps - warmup_steps)
+        )
         return 0.5 * (1.0 + math.cos(math.pi * progress))
 
     return LambdaLR(optimizer, lr_lambda)
