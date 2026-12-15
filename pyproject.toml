@@ -28,9 +28,10 @@ dependencies = [
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.6.3"]   # utils/plotting.py
+postprocess = ["opencv-python-headless>=4.10.0.84"]  # utils/coco_tools.py (inference/postprocess.py)
 vit = ["timm>=1.0.21"]         # models/backbones/vit.py (unused by the current experiment)
 dev = ["pytest>=9.1.1", "ruff>=0.17.6"]
-all = ["adapt_itc[plot,vit,dev]"]
+all = ["adapt_itc[plot,postprocess,vit,dev]"]
 
 [tool.setuptools.packages.find]
 include = ["adapt_itc*"]
