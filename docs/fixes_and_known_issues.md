@@ -18,6 +18,41 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — Histogram matcher changed scale; YAML files not `safe_load`-able
+- **Symptom:**
+  - `postprocess.match_rgb_histogram_with_exclusions` returned uint8 0–255 for a float [0, 1]
+    image. `exclude_values` were compared on the 0–255 grid, so `[0, 1]` (as the docstring
+    suggested for float images) excluded pixel value 1/255, not white.
+  - `make_yaml_safe` kept tuples and NumPy bools, and `write_dict_to_yaml` used `yaml.dump`, which
+    writes them as `!!python/tuple` / `!!python/object/apply:numpy...`. `yaml.safe_load` can't
+    read those back.
+- **Fix:**
+  - Histogram: float [0, 1] input is matched on the 0–255 grid (rounded, not truncated) and
+    returned as float [0, 1] in the input dtype. `exclude_values` are on the input's own scale.
+    The uint8 path is unchanged (results of earlier offline analyses still reproduce).
+  - YAML (`utils/io.py`): `make_yaml_safe` turns tuples/sets into lists, NumPy scalars into Python
+    scalars, and any other non-YAML object into `str`. `write_dict_to_yaml` applies it and uses
+    `yaml.safe_dump`.
+- **Affected runs:** None found: no YAML under `Fine_Tuning_Strategies/`, `resources/` or
+  `configs/` contains a `!!python` tag. Offline results computed from float images with the
+  histogram matcher (none in the tracked code) would have been on the wrong scale.
+- **Verify:** `tests/test_io.py`;
+  `tests/test_postprocess.py::test_histogram_match_float_keeps_scale_and_exclusions`.
+
+### 2026-12-15 — `postprocess.py` imported from untracked `archive/`; `collect_preds` saw one image
+- **Symptom:** `inference/postprocess.py` failed to import on a fresh clone
+  (`from archive.test_reading_ckpt import mask_to_polygons`). `collect_preds` hard-coded
+  `batch_size = 1`, so only the first image of a batch was collected.
+- **Fix:**
+  - `mask_to_polygons` moved to `adapt_itc/utils/coco_tools.py` (identical to the archive
+    version). It needs OpenCV, now declared as the `postprocess` extra
+    (`opencv-python-headless`).
+  - `collect_preds(outputs, score_threshold, filter_tree_groups=True)` returns one entry per element
+    of `outputs` (the `batch_size` argument is gone).
+- **Affected runs:** None (offline post-processing only). Older offline results from batched
+  outputs covered only the first image per batch.
+- **Verify:** `tests/test_postprocess.py`.
+
 ### 2026-12-15 — Re-running into an existing run dir mixed two runs
 - **Symptom:** Running the same experiment name twice reused `output_root/<name>/`. The second run
   overwrote `config.yaml`/`metadata.yaml`/metric YAMLs but Lightning wrote `best-v1.ckpt` /
@@ -225,5 +260,4 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| `postprocess.py` imports `mask_to_polygons` from untracked `archive/` (breaks on a fresh clone); `collect_preds` hard-codes `batch_size = 1`. | `inference/postprocess.py` | Only offline post-processing. |
-| Minor/latent: the histogram matcher returns uint8 0–255 for float [0,1] input; `make_yaml_safe` keeps tuples, which `yaml.dump` writes as `!!python/tuple`; dataset `area` isn't updated and masks aren't filtered if albumentations drops a box. | `inference/postprocess.py`, `utils/io.py`, `datasets/dataset.py` | None currently. |
+| Minor/latent: dataset `area` isn't updated and masks aren't filtered if albumentations drops a box. | `datasets/dataset.py` | None currently. |

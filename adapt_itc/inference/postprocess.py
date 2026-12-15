@@ -11,22 +11,25 @@ def match_rgb_histogram_with_exclusions(target_image, ref_hist, exclude_values=N
     Parameters:
     - target_image: 3D NumPy array (H, W, 3) representing an RGB image.
     - ref_hist: NumPy array of size 768 (concatenated RGB) or shape (3, 256).
-    - exclude_values: List or tuple of pixel values to ignore (e.g., [0, 255] or [0, 1]).
+    - exclude_values: List or tuple of pixel values to ignore, on the same scale as target_image
+      (e.g., [0, 255] for uint8 or [0, 1] for float images in [0, 1]).
 
     Returns:
     - matched_image: 3D NumPy array with histogram matched, leaving excluded values untouched.
+      Same dtype and value range as target_image (float [0, 1] input gives float [0, 1] output).
     """
     if exclude_values is None:
         exclude_values = []
 
     target_image = np.asarray(target_image)
+    input_dtype = target_image.dtype
 
-    # Handle float images normalized to [0, 1]
-    is_float = np.issubdtype(target_image.dtype, np.floating)
-    if is_float and target_image.max() <= 1.0:
-        target_image = (target_image * 255).astype(np.uint8)
-
-    original_dtype = target_image.dtype
+    # Float images in [0, 1]: match on the 0-255 grid, then scale back at the end.
+    unit_float = np.issubdtype(input_dtype, np.floating) and target_image.max() <= 1.0
+    if unit_float:
+        target_image = np.rint(target_image * 255).astype(np.uint8)
+        # int(): round() of a numpy float32 returns a float32
+        exclude_values = [int(round(v * 255)) for v in exclude_values]  # noqa: RUF046
 
     # Format reference histogram into shape (3, 256)
     ref_hist = np.asarray(ref_hist, dtype=np.float64)
@@ -82,23 +85,21 @@ def match_rgb_histogram_with_exclusions(target_image, ref_hist, exclude_values=N
         matched_channels.append(np.clip(matched_channel, 0, num_bins - 1))
 
     matched_image = np.stack(matched_channels, axis=-1)
-    return matched_image.astype(original_dtype)
+    if unit_float:
+        return (matched_image / 255).astype(input_dtype)
+    return matched_image.astype(input_dtype)
 
 
-def collect_preds(outputs, score_threshold, batch_size=1, filter_tree_groups=True):
+def collect_preds(outputs, score_threshold, filter_tree_groups=True):
     """
     Filter low confidence predictions (based on bbox confidence) and create a dict for each tile.
-    :param tile_names: list; names of all the tiles in a batch
-    :param outputs: mask rcnn pred outputs
+    :param outputs: mask rcnn pred outputs, one dict per image in the batch
     :param score_threshold: min confidence score to keep the annotation
-    :param batch_size: batch size when running the model
     :param filter_tree_groups: trigger it true to filter out tree group preds and keep only single tree preds
-    :return: dict with key tile_name and values all annotations
+    :return: list with one dict per image (same order as outputs): num_detections, annotations
     """
     pred_list = []
-    for i in range(batch_size):
-        # current_tile = tile_names[i]  # is a string
-        current_output = outputs[i]  # is a dict
+    for current_output in outputs:
         boxes = current_output["boxes"]
         labels = current_output["labels"]
         scores = current_output["scores"]
@@ -136,7 +137,6 @@ def collect_preds(outputs, score_threshold, batch_size=1, filter_tree_groups=Tru
             )
         pred_list.append(
             {
-                # "tile": current_tile,
                 "num_detections": len(annotations),
                 "annotations": annotations,
             }
