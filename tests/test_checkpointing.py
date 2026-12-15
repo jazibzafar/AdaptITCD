@@ -87,3 +87,18 @@ def test_fast_dev_run_tests_in_memory_weights():
         None,
         {"checkpoint": None},
     )
+
+
+def test_make_run_dir_never_reuses_a_directory(tmp_path):
+    from adapt_itc.utils.run import make_run_dir
+
+    cfg = DotDict(
+        paths=DotDict(output_root=str(tmp_path / "runs")),
+        experiment=DotDict(name="s1_swin_lora_full"),
+    )
+    base = tmp_path / "runs" / "s1_swin_lora_full"
+    assert make_run_dir(cfg) == str(base)  # creates output_root too
+    assert make_run_dir(cfg) == f"{base}_v2"
+    (tmp_path / "runs" / "s1_swin_lora_full_v3").mkdir()  # taken, even though empty
+    assert make_run_dir(cfg) == f"{base}_v4"
+    assert all(not os.listdir(p) for p in (tmp_path / "runs").iterdir())

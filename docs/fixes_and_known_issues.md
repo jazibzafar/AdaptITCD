@@ -18,6 +18,23 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — Re-running into an existing run dir mixed two runs
+- **Symptom:** Running the same experiment name twice reused `output_root/<name>/`. The second run
+  overwrote `config.yaml`/`metadata.yaml`/metric YAMLs but Lightning wrote `best-v1.ckpt` /
+  `last-v1.ckpt` (reproduced), so `predict.py` loaded the first run's `best.ckpt` with the second
+  run's config. The same applied to every planned re-run, since the old runs in
+  `Fine_Tuning_Strategies/` already occupy those names.
+- **Cause:** `utils/run.make_run_dir` used `os.makedirs(..., exist_ok=True)`.
+- **Fix:** `make_run_dir` never reuses a directory: if `<name>` exists (even empty), it uses
+  `<name>_v2`, `<name>_v3`, ... Existing directories are left untouched. The name is claimed with
+  `os.makedirs` (no `exist_ok`), which is atomic, so concurrent jobs can't share a directory.
+  `metadata.yaml` records the actual `run_dir`; `config.yaml`'s `experiment.name` stays the base name.
+- **Affected runs:** None known to be mixed: every existing run directory has a single
+  `version_0/` and no `-v1` checkpoints. Re-runs of existing experiments will now land in
+  `<name>_v2/`. When collecting results, take the highest `_vN` for each name, or filter by
+  `metadata.yaml`'s `created`/`git` commit.
+- **Verify:** `tests/test_checkpointing.py::test_make_run_dir_never_reuses_a_directory`.
+
 ### 2026-12-15 — Swin LoRA adapters never trained (Swin `lora` == Swin `frozen`)
 - **Symptom:** With `adaptation.method: lora` and the Swin backbone, all 96 LoRA tensors (1.16M
   params on `qkv`/`proj`) got no gradient and stayed at init (`lora_B` = 0). Existing Swin `lora`
@@ -208,6 +225,5 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| Re-running into an existing run dir: Lightning likely writes `last-v1.ckpt` while `config.yaml` is overwritten and `predict.py` loads the old `last.ckpt`. | `utils/run.make_run_dir` | Any re-run experiment name. |
 | `postprocess.py` imports `mask_to_polygons` from untracked `archive/` (breaks on a fresh clone); `collect_preds` hard-codes `batch_size = 1`. | `inference/postprocess.py` | Only offline post-processing. |
 | Minor/latent: the histogram matcher returns uint8 0–255 for float [0,1] input; `make_yaml_safe` keeps tuples, which `yaml.dump` writes as `!!python/tuple`; dataset `area` isn't updated and masks aren't filtered if albumentations drops a box. | `inference/postprocess.py`, `utils/io.py`, `datasets/dataset.py` | None currently. |
