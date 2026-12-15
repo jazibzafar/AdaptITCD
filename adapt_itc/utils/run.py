@@ -23,6 +23,10 @@ TRACKED_PACKAGES = (
 )
 
 
+BEST_CKPT_NAME = "best"  # -> best.ckpt
+LAST_CKPT_NAME = "last"  # -> last.ckpt (Lightning's save_last name)
+
+
 def make_run_dir(cfg) -> str:
     run_dir = os.path.join(cfg.paths.output_root, cfg.experiment.name)
     os.makedirs(run_dir, exist_ok=True)

@@ -27,7 +27,9 @@ def test_experiment_defaults():
     assert cfg.optim.lr == pytest.approx(1e-4)
     assert cfg.adaptation.method == "full"
     assert cfg.adaptation.layer_decay == 0.75
-    assert cfg.model.backbone.checkpoint is None  # pretrained defaults to False
+    assert cfg.data.batch_size == 2
+    assert cfg.trainer.max_epochs == 50
+    assert cfg.model.backbone.checkpoint.endswith("DeepForest_R50.pt")  # pretrained
 
 
 def test_nested_dotdict_and_overrides():

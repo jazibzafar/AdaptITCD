@@ -27,11 +27,11 @@ class OAMTCDDataModule(L.LightningDataModule):
                 transforms=get_train_transforms(),
                 return_masks=True,
             )
-            # PARITY: validation still uses the training augmentations, as the old script did.
+            # No augmentation: validation picks the best checkpoint, so it must be deterministic.
             self.val_dataset = OAMTCDCOCODataset(
                 root_dir=root,
                 folds=self.val_folds,
-                transforms=get_train_transforms(),
+                transforms=None,
                 return_masks=True,
             )
         if stage in (None, "test") and self.test_dataset is None:

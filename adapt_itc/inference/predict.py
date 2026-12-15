@@ -16,13 +16,17 @@ from torchvision.utils import draw_bounding_boxes, draw_segmentation_masks
 from adapt_itc.config import deep_merge, to_dotdict
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
 from adapt_itc.training.strategies import apply_adaptation, is_pretrained_backbone
-from adapt_itc.utils.run import CONFIG_FILENAME
+from adapt_itc.utils.run import BEST_CKPT_NAME, CONFIG_FILENAME, LAST_CKPT_NAME
 
 
 def _resolve_run_paths(path: str) -> tuple[str, str]:
+    """A ``.ckpt`` is used as given; a run dir uses ``best.ckpt`` (what was tested) or else ``last.ckpt``."""
     if path.endswith(".ckpt"):
         return os.path.dirname(os.path.abspath(path)), path
-    return path, os.path.join(path, "last.ckpt")
+    best = os.path.join(path, f"{BEST_CKPT_NAME}.ckpt")
+    if os.path.exists(best):
+        return path, best
+    return path, os.path.join(path, f"{LAST_CKPT_NAME}.ckpt")
 
 
 def load_model_from_run(

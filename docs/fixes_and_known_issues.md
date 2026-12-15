@@ -18,6 +18,41 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — Tested `last.ckpt` instead of the best; augmented validation
+- **Symptom:** Runs that stopped early were tested on weights from 15 epochs past their best
+  validation score. Example: `s1_convnext_lora_full` peaked at val bbox mAP50 0.531 (epoch 10) but
+  was tested at epoch 25 (val 0.515). Validation scores were also noisy.
+- **Cause:**
+  - `ModelCheckpoint` had no `monitor`, so only the latest weights were kept, and
+    `trainer.test(ckpt_path="last")` used them.
+  - With validation every 5 epochs and patience 3, early stopping fires 15 epochs after the best
+    check.
+  - The val dataset used `get_train_transforms()` (flips, rotate90, brightness/contrast, gamma,
+    tone curve).
+  - The old entry claimed early stopping could never fire. That was only true for the YAML defaults
+    (`max_epochs: 10`). Every real run used `max_epochs=50`, `batch_size=2` and a pretrained
+    backbone via the CLI, and most `full`/`lora` runs stopped between epochs 24 and 39.
+- **Fix:**
+  - `scripts/train.py`: new `trainer.best_checkpoint` config (monitor `val/bbox_mAP_50`, mode
+    `max`) adds a monitored `ModelCheckpoint` that keeps `best.ckpt` (top-1) alongside
+    `last.ckpt`. `select_test_checkpoint` tests `best.ckpt`. It falls back to `last.ckpt` when
+    there's no monitor or no validation ran. `accuracy_metrics.yaml` now records `checkpoint`,
+    `checkpoint_epoch` (0-indexed), `monitor` and `best_val_score`.
+  - `inference/predict.py`: a run dir loads `best.ckpt` if present, else `last.ckpt`.
+  - `datasets/datamodule.py`: validation uses no augmentation (same path as test).
+  - The schedule is deliberately unchanged: validate every 5 epochs, patience 3.
+  - `configs/experiments/maskrcnn_oamtcd.yaml` defaults now match the experiments: `batch_size: 2`,
+    `max_epochs: 50`, `pretrained: true`.
+- **Affected runs:** All existing runs in `Fine_Tuning_Strategies/`.
+  - Runs that stopped early (most `full`/`lora`): test metrics are from the last checkpoint, not
+    the best. Their best weights were never saved, so **re-run** to get best-checkpoint numbers.
+  - Runs that went the full 50 epochs (most `frozen`, Swin `lora`): last ≈ best when val was
+    still rising, but not guaranteed.
+  - Val curves in all old TensorBoard logs come from augmented validation.
+  - Training itself (gradients, RNG) is unchanged: val augmentation ran in dataloader workers.
+- **Verify:** `tests/test_checkpointing.py` (best vs last selection on a tiny Lightning fit, and
+  `predict.py` picking the tested checkpoint); `tests/test_config.py::test_experiment_defaults`.
+
 ### 2026-12-15 — LLRD layer maps matched substrings
 - **Symptom:** Under `adaptation.method: full`, some backbone parameters got the wrong
   layer-wise learning rate:
@@ -134,7 +169,6 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| Early stopping can never fire: 2 validations (every 5 epochs of 10) vs patience 3. Test uses `last`, not the best checkpoint. Validation uses training augmentations. | `configs/experiments/maskrcnn_oamtcd.yaml`, `datasets/datamodule.py` | Validation is effectively log-only. |
 | Swin's unused classifier head and final norm sit inside the body; they count as trainable under `full` (inflating parameter counts) and would need `find_unused_parameters` under DDP. | `models/backbones/custom.py` | Swin `full` parameter-efficiency numbers. |
 | Re-running into an existing run dir: Lightning likely writes `last-v1.ckpt` while `config.yaml` is overwritten and `predict.py` loads the old `last.ckpt`. | `utils/run.make_run_dir` | Any re-run experiment name. |
 | `postprocess.py` imports `mask_to_polygons` from untracked `archive/` (breaks on a fresh clone); `collect_preds` hard-codes `batch_size = 1`. | `inference/postprocess.py` | Only offline post-processing. |
