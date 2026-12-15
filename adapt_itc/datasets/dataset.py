@@ -12,6 +12,10 @@ from torch.utils.data import Dataset
 
 HAS_COCO = importlib.util.find_spec("pycocotools") is not None
 
+# Extra albumentations label field carrying each box's annotation index, so masks, area and
+# iscrowd can follow the boxes that survive a transform (crops etc. may drop boxes).
+ANN_IDX_FIELD = "ann_idx"
+
 
 class OAMTCDCOCODataset(Dataset):
     def __init__(
@@ -29,6 +33,14 @@ class OAMTCDCOCODataset(Dataset):
         self.folds = folds if isinstance(folds, list) else [folds]
         self.transforms = transforms
         self.return_masks = return_masks
+        if transforms is not None:
+            bbox_processor = transforms.processors.get("bboxes")
+            label_fields = bbox_processor.params.label_fields if bbox_processor else []
+            if ANN_IDX_FIELD not in (label_fields or []):
+                raise ValueError(
+                    f"transforms must have BboxParams(label_fields=[..., {ANN_IDX_FIELD!r}]) "
+                    "so masks/area/iscrowd stay aligned with boxes that survive augmentation"
+                )
 
         self.images = []
         self.annotations = []
@@ -105,7 +117,12 @@ class OAMTCDCOCODataset(Dataset):
 
         if self.transforms:
             # Prepare inputs for Albumentations
-            input_params = {"image": image, "bboxes": boxes, "labels": labels}
+            input_params = {
+                "image": image,
+                "bboxes": boxes,
+                "labels": labels,
+                ANN_IDX_FIELD: list(range(len(anns))),
+            }
 
             # Load and convert bool masks to uint8 on the fly for Albumentations compatibility
             if self.return_masks:
@@ -117,30 +134,34 @@ class OAMTCDCOCODataset(Dataset):
             augmented = self.transforms(**input_params)
 
             image = augmented["image"]
-            # Update target values with augmented versions
-            boxes = augmented["bboxes"]
-            labels = augmented["labels"]
+            # Albumentations may drop boxes (never with the current flips/rot90 + photometric
+            # pipeline, but e.g. crops do). It never drops masks, so select every per-instance
+            # field by the indices of the surviving boxes.
+            kept = [int(i) for i in augmented[ANN_IDX_FIELD]]
+            boxes = np.asarray(augmented["bboxes"], dtype=np.float32).reshape(-1, 4)
+            kept_anns = [anns[i] for i in kept]
 
             # Repackage the target dictionary
             target = {
-                "boxes": torch.as_tensor(boxes, dtype=torch.float32)
-                if boxes
-                else torch.zeros((0, 4), dtype=torch.float32),
-                "labels": torch.as_tensor(labels, dtype=torch.int64),
+                "boxes": torch.as_tensor(boxes, dtype=torch.float32),
+                "labels": torch.as_tensor(
+                    [a["category_id"] for a in kept_anns], dtype=torch.int64
+                ),
                 "image_id": torch.tensor([image_id]),
+                # COCO area, untransformed: valid for area-preserving augmentations only
+                # (flips, rot90, photometric). Recompute it if crops/resizes are added.
                 "area": torch.as_tensor(
-                    [a["area"] for a in anns], dtype=torch.float32
-                ),  # Note: see caveat below
+                    [a["area"] for a in kept_anns], dtype=torch.float32
+                ),
                 "iscrowd": torch.as_tensor(
-                    [a.get("iscrowd", 0) for a in anns], dtype=torch.int64
+                    [a.get("iscrowd", 0) for a in kept_anns], dtype=torch.int64
                 ),
             }
 
             if self.return_masks and "masks" in augmented:
                 # Albumentations returns a list of masks, we stack them back to (N, H, W)
-                target["masks"] = torch.as_tensor(
-                    np.array(augmented["masks"]), dtype=torch.uint8
-                )
+                masks = np.asarray(augmented["masks"], dtype=np.uint8)
+                target["masks"] = torch.as_tensor(masks[kept], dtype=torch.uint8)
 
         else:
             # Fallback for no transforms
@@ -177,5 +198,7 @@ def get_train_transforms():
             A.Normalize(mean=0, std=1, max_pixel_value=255),
             ToTensorV2(),
         ],
-        bbox_params=A.BboxParams(format="pascal_voc", label_fields=["labels"]),
+        bbox_params=A.BboxParams(
+            format="pascal_voc", label_fields=["labels", ANN_IDX_FIELD]
+        ),
     )

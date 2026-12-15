@@ -18,6 +18,30 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — Dataset: masks/area/iscrowd not aligned with boxes that survive augmentation
+- **Symptom (latent):** If albumentations dropped a box, `boxes`/`labels` shrank but `masks`, `area`
+  and `iscrowd` kept every instance. Mask i would then no longer belong to box i (Mask R-CNN would
+  train each RoI's mask head on another instance's mask), and the length mismatch would break
+  consumers of `area`/`iscrowd` (torchmetrics ≥ 1.0 reads both).
+- **When albumentations drops boxes:** only when a box ends up (partly) outside the image or below
+  a `BboxParams` threshold (`min_visibility`, `min_area`, `min_width`/`min_height`). That needs
+  crops, scale/shift/affine or non-90° rotations, or non-zero thresholds. The current train pipeline
+  (flip, rot90, photometric; all thresholds 0) **never drops a box**. Checked: sub-pixel and
+  edge-touching boxes survive 200 random draws; the annotations have no zero-size or out-of-bounds
+  boxes (a few hundred are < 1 px wide/high, all kept). Val/test use no transforms.
+- **Fix:** `datasets/dataset.py`: an extra label field `ann_idx` (`ANN_IDX_FIELD`) carries each
+  box's annotation index through the transform. `labels`, `area`, `iscrowd` and `masks` are selected
+  by the surviving indices. The dataset raises if the given transforms lack that label field.
+  `area` stays the COCO area, which is valid only for area-preserving augmentations (noted in code);
+  recompute it if crops/resizes are added.
+- **Affected runs:** None. On 61 real training images (fold 1), the new code returns tensors
+  identical to the old code under the same augmentation seeds, so training data is unchanged. Also
+  confirmed on real data: the precomputed `_masks.npz` order matches the annotation order (each
+  mask's own box is its best match for 1,346/1,346 instances; low IoUs are only 1–4 px slivers).
+- **Verify:** `tests/test_dataset.py` (synthetic COCO folder: train pipeline keeps all instances
+  aligned; a crop drops boxes together with their masks/area/iscrowd; transforms without `ann_idx`
+  are rejected).
+
 ### 2026-12-15 — Histogram matcher changed scale; YAML files not `safe_load`-able
 - **Symptom:**
   - `postprocess.match_rgb_histogram_with_exclusions` returned uint8 0–255 for a float [0, 1]
@@ -256,8 +280,9 @@ To add an entry, copy the template:
 
 ---
 
-## Open (found 2026-12-09, not fixed yet)
+## Open
+
+None as of 2026-12-15. Add new rows here:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| Minor/latent: dataset `area` isn't updated and masks aren't filtered if albumentations drops a box. | `datasets/dataset.py` | None currently. |
