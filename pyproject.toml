@@ -7,9 +7,30 @@ name = "adapt_itc"
 version = "0.1.0"
 description = "Adaptation strategies for individual tree crown detection/segmentation on aerial imagery"
 requires-python = ">=3.10"
-# Dependencies are declared in Phase 2 (packaging). For now install into the existing environment with
-#   pip install -e . --no-deps
-dependencies = []
+# Lower bounds are the versions in the original `ssl-forest` conda env (Python 3.10.9), the
+# oldest set known to work. Newer versions are expected but not guaranteed to work.
+#   conda create -n adapt-itc python=3.10 && conda activate adapt-itc
+#   pip install -e ".[dev]"
+# For a specific CUDA build of torch, install torch/torchvision first from the PyTorch index.
+dependencies = [
+    "torch>=2.4.1",
+    "torchvision>=0.19.1",     # swin_v2_b, FrozenBatchNorm2d, Mask R-CNN
+    "lightning>=2.4.0",
+    "torchmetrics>=0.11.1",    # MeanAveragePrecision (bbox + segm)
+    "pycocotools>=2.0.7",      # torchmetrics segm mAP, mask RLE in postprocess
+    "peft>=0.12.0",            # LoRA injection
+    "albumentations>=2.0.0",   # 2.x API
+    "tifffile>=2023.4.12",
+    "numpy>=1.26.4",
+    "pyyaml>=6.0",
+    "tensorboard>=2.11.2",     # Lightning TensorBoardLogger, ckpt_tools event parsing
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.6.3"]   # utils/plotting.py
+vit = ["timm>=1.0.21"]         # models/backbones/vit.py (unused by the current experiment)
+dev = ["pytest>=9.1.1", "ruff>=0.17.6"]
+all = ["adapt_itc[plot,vit,dev]"]
 
 [tool.setuptools.packages.find]
 include = ["adapt_itc*"]
