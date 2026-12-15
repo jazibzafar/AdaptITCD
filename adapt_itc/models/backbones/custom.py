@@ -4,8 +4,8 @@ Contract: ``forward(x)`` returns a dict of 4 feature maps keyed ``"0".."3"`` (st
 and the module exposes ``out_channels`` (list of 4 ints).
 
 These are plain feature extractors: freezing and LoRA are applied afterwards by
-``adapt_itc.training.strategies`` on the assembled model. The module layout (``self.body`` etc.) is
-kept identical to the old ``adapt_itc/modules/modules.py`` wrappers so state-dict keys match.
+``adapt_itc.training.strategies`` on the assembled model. Keep the module layout (``self.body``
+etc.) stable: trained checkpoints depend on these state-dict keys.
 """
 
 import torch

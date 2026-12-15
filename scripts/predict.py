@@ -1,4 +1,4 @@
-"""Predict on one image with a trained run (new config.yaml runs and old args.yaml runs).
+"""Predict on one image with a trained run.
 
 python scripts/predict.py --run /path/to/run_dir --image tile.tif --out pred.png
 """
@@ -38,7 +38,7 @@ def parse_args():
         "--box-score-thresh",
         type=float,
         default=None,
-        help="override the model's box_score_thresh (legacy runs default to 0.01)",
+        help="override the model's box_score_thresh",
     )
     parser.add_argument(
         "--device", default="cuda" if torch.cuda.is_available() else "cpu"

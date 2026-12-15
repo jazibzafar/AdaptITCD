@@ -6,8 +6,8 @@ Adding a backbone = adding one ``BackboneSpec`` entry.
 ``backbone.body.`` in the Mask R-CNN parameter name, e.g. ``body.layer1.0.conv1.weight``) and returns
 an LLRD layer id in ``[0, num_layers - 1]``; ``num_layers - 1`` means full base LR.
 
-NOTE: the maps below are copied verbatim from the old ``LitMaskRCNN.get_layer_id`` for parity,
-including two known bugs (to be fixed in a separate commit):
+NOTE: the maps below intentionally keep two known bugs, so ``full`` results stay comparable with
+existing runs (see docs/fixes_and_known_issues.md; fix only as a deliberate, logged change):
   * resnet50: ``"conv1"``/``"bn1"`` are substring matches, so every bottleneck's conv1/bn1 gets id 0;
   * convnext: ``downsample_layers.1-3`` and the final norm fall through to the top id (full LR).
 """

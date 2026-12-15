@@ -1,4 +1,4 @@
-"""Run directory and metadata bookkeeping (replaces the old per-run args.yaml)."""
+"""Run directory and metadata bookkeeping."""
 
 import datetime
 import os

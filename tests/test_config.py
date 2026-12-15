@@ -19,7 +19,7 @@ CONFIGS = [
 ]
 
 
-def test_defaults_match_old_cli():
+def test_experiment_defaults():
     cfg = load_config(CONFIGS)
     assert cfg.experiment.name == "s1_resnet50_full_full"
     assert cfg.experiment.seed == 1234
@@ -27,9 +27,7 @@ def test_defaults_match_old_cli():
     assert cfg.optim.lr == pytest.approx(1e-4)
     assert cfg.adaptation.method == "full"
     assert cfg.adaptation.layer_decay == 0.75
-    assert (
-        cfg.model.backbone.checkpoint is None
-    )  # pretrained defaults to False, like --use_pretrained
+    assert cfg.model.backbone.checkpoint is None  # pretrained defaults to False
 
 
 def test_nested_dotdict_and_overrides():

@@ -1,4 +1,4 @@
-"""ViT / ViTDet backbone pieces (moved from adapt_itc/modules/modules.py; not used by the Mask R-CNN experiment yet)."""
+"""ViT / ViTDet backbone pieces (not used by the Mask R-CNN experiment yet; needs ``timm``)."""
 
 import timm
 import torch

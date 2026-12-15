@@ -132,7 +132,7 @@ def resolve(cfg: dict) -> dict:
             )
         exp["seed"] = seeds[exp["seed_tag"]]
     if not exp.get("name"):
-        # Same folder naming as the old SimplifiedMaskRCNN runs: {seed}_{arch}_{strategy}_{split}
+        # Folder naming: {seed}_{arch}_{strategy}_{split}
         exp["name"] = "_".join(
             [
                 str(exp["seed_tag"]),

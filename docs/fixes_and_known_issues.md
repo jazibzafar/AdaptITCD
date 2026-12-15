@@ -18,6 +18,15 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — Legacy stack and backward compatibility removed
+- **Change:** Deleted `adapt_itc/SimplifiedMaskRCNN.py`, `adapt_itc/modules/`,
+  `adapt_itc/load_pretrained.py`, `configs/train_oam_tcd.yaml` and `tests/test_legacy_parity.py`.
+  `inference/predict.load_model_from_run` no longer reads `args.yaml` (`legacy_args_to_config` and
+  `remap_legacy_state_dict` are gone) and requires the run's `config.yaml`.
+- **Affected runs:** Runs trained with `SimplifiedMaskRCNN.py` (they have `args.yaml`, no
+  `config.yaml`) can no longer be loaded for prediction from this code. Use a commit before this
+  change to load them, or retrain. Their metric YAMLs are still readable (see the VRAM entry).
+
 ### 2026-12-09 — ResNet50 BatchNorm not frozen (and trained on batches of 4)
 - **Symptom:** With `adaptation.method` set to `frozen` or `lora`, the ResNet50 body still changes
   during training. Its 53 BatchNorm layers keep updating `running_mean`/`running_var`. Under
@@ -43,17 +52,13 @@ To add an entry, copy the template:
   broken by an unrelated, already-fixed issue and were never retrained. So ResNet checkpoint
   compatibility and parity with old ResNet runs need not be preserved.
   Swin/ConvNeXt runs are unaffected.
-- **Legacy:** not fixed in `adapt_itc/modules/`. `test_legacy_parity.py` applies
-  `freeze_batchnorm` to the legacy ResNet body for `frozen`/`lora`, so parity is checked against
-  "legacy + fix". Parity builds are from scratch, so `full` keeps BN on both sides.
 - **Verify:** `tests/test_strategies.py`: `test_resnet_batchnorm_frozen` (running stats unchanged
   after a train-mode forward, for `frozen`/`lora` with and without pretraining and for pretrained
   `full`), `test_full_from_scratch_keeps_trainable_batchnorm`, `test_is_pretrained_backbone`, and
-  `test_freeze_batchnorm_preserves_outputs_and_loads_old_checkpoints`.
+  `test_freeze_batchnorm_preserves_outputs`.
 
 ### 2026-12-09 — ConvNeXt LayerNorms uninitialized when not pretrained
-- **Symptom:** A from-scratch ConvNeXt (`model.backbone.pretrained: false`, or legacy runs without
-  `--use_pretrained`) has LayerNorm weights that are leftover memory (~1e-17, sometimes NaN), and
+- **Symptom:** A from-scratch ConvNeXt (`model.backbone.pretrained: false`) has LayerNorm weights that are leftover memory (~1e-17, sometimes NaN), and
   all feature maps are non-finite.
 - **Cause:** The vendored DINOv3 `LayerNorm` allocated its weights with `torch.empty`, and nothing
   ever called `ConvNeXt.init_weights()`. In ConvNeXt-small this affects 40 norms: the stem, 3
@@ -70,22 +75,19 @@ To add an entry, copy the template:
   - Pretrained ConvNeXt: unaffected. The checkpoint loads every norm (`Missing keys: []`), and runs
     reproduce bit-for-bit with the same seed.
   - Loading fine-tuned checkpoints: unaffected, because every weight is overwritten.
-- **Not fixed in legacy:** `adapt_itc/modules/dinov3_convnext.py` still has the bug (legacy stack is
-  slated for removal). Because of this, `test_legacy_parity.py::test_initial_weights_match_with_same_seed`
-  fails for `convnext-full` and `convnext-frozen`.
 - **Verify:** `tests/test_convnext_init.py`. `test_pretrained_rng_stream_unchanged` is the test
   that protects pretrained reproducibility.
 
 ### 2026-12-09 — VRAM metric reported in the wrong unit
-- **Symptom:** Legacy `efficiency_metrics.yaml` shows `peak_vram_gb` values about 1024× too large.
+- **Symptom:** Old `SimplifiedMaskRCNN.py` `efficiency_metrics.yaml` shows `peak_vram_gb` values about 1024× too large.
 - **Cause:** `SimplifiedMaskRCNN.on_fit_end` divided by `1024**2` (MB) but named the key `_gb`.
 - **Fix:** All runs now report MB.
-  - `SimplifiedMaskRCNN.py`: the key is renamed to `peak_vram_mb`.
-  - `callbacks.py` (new stack): emits `peak_vram_mb` / `peak_reserved_mb` (previously `_gb`,
+  - `callbacks.py`: emits `peak_vram_mb` / `peak_reserved_mb` (previously `_gb`,
     divided by `1024**3`).
 - **Affected runs:** When collecting results, normalize to MB:
-  - Legacy runs: `peak_vram_gb` **is actually MB.**
-  - New-stack runs (`scripts/train.py`) from before this change: `peak_vram_gb` /
+  - Runs from the old `SimplifiedMaskRCNN.py` script (removed 2026-12-15): `peak_vram_gb`
+    **is actually MB.**
+  - `scripts/train.py` runs from before this change: `peak_vram_gb` /
     `peak_reserved_gb` are real GB.
 
 ---
@@ -109,10 +111,9 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| LLRD layer maps match substrings: in ResNet, every bottleneck `conv1`/`bn1` gets layer 0 (LR × 0.24); in ConvNeXt, `downsample_layers.1-3` and the final norm get the full LR. Kept on purpose for parity. | `models/backbones/registry.py` | All `full` runs (ResNet, ConvNeXt). |
+| LLRD layer maps match substrings: in ResNet, every bottleneck `conv1`/`bn1` gets layer 0 (LR × 0.24); in ConvNeXt, `downsample_layers.1-3` and the final norm get the full LR. Kept on purpose so results stay comparable with existing runs. | `models/backbones/registry.py` | All `full` runs (ResNet, ConvNeXt). |
 | Early stopping can never fire: 2 validations (every 5 epochs of 10) vs patience 3. Test uses `last`, not the best checkpoint. Validation uses training augmentations. | `configs/experiments/maskrcnn_oamtcd.yaml`, `datasets/datamodule.py` | Validation is effectively log-only. |
 | Swin's unused classifier head and final norm sit inside the body; they count as trainable under `full` (inflating parameter counts) and would need `find_unused_parameters` under DDP. | `models/backbones/custom.py` | Swin `full` parameter-efficiency numbers. |
 | Re-running into an existing run dir: Lightning likely writes `last-v1.ckpt` while `config.yaml` is overwritten and `predict.py` loads the old `last.ckpt`. | `utils/run.make_run_dir` | Any re-run experiment name. |
 | `postprocess.py` imports `mask_to_polygons` from untracked `archive/` (breaks on a fresh clone); `collect_preds` hard-codes `batch_size = 1`. | `inference/postprocess.py` | Only offline post-processing. |
 | Minor/latent: the histogram matcher returns uint8 0–255 for float [0,1] input; `make_yaml_safe` keeps tuples, which `yaml.dump` writes as `!!python/tuple`; dataset `area` isn't updated and masks aren't filtered if albumentations drops a box. | `inference/postprocess.py`, `utils/io.py`, `datasets/dataset.py` | None currently. |
-| `test_legacy_parity.py::test_datamodule_folds_match` always skips: the legacy `paths` point to `/data_hdd/...`, which no longer exists. | `tests/test_legacy_parity.py` | None (test coverage gap). |

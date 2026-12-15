@@ -19,7 +19,7 @@ TEST_IMG_SIZE = 256
 def make_cfg(
     arch="resnet50", method="full", img_size=TEST_IMG_SIZE, num_classes=3, lora_rank=16
 ):
-    """Minimal resolved config, equivalent to the old CLI defaults (without data/paths)."""
+    """Minimal resolved config with the experiment defaults (without data/paths)."""
     return to_dotdict(
         {
             "task": "instance_seg",

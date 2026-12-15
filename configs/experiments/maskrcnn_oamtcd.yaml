@@ -1,4 +1,4 @@
-# Mask R-CNN on OAM-TCD. Defaults reproduce the old SimplifiedMaskRCNN.py CLI defaults.
+# Mask R-CNN on OAM-TCD: default experiment settings.
 # Run: python scripts/train.py --config configs/paths/local.yaml configs/experiments/maskrcnn_oamtcd.yaml \
 #        --set model.backbone.name=convnext adaptation.method=lora data.split=full experiment.seed_tag=s1
 task: instance_seg

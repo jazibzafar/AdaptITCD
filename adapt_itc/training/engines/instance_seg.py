@@ -61,7 +61,7 @@ class InstanceSegEngine(BaseEngine):
         segm = self.test_map_segm.compute()
         self.log("test/bbox_mAP_50", bbox["map_50"])
         self.log("test/mask_mAP_50", segm["map_50"])
-        # Same keys as the old accuracy_metrics.yaml
+        # Written to accuracy_metrics.yaml
         self.test_metrics = {
             "bbox_map_50": float(bbox["map_50"]),
             "mask_map_50": float(segm["map_50"]),

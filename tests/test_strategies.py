@@ -7,8 +7,8 @@ from conftest import ARCHS, make_cfg
 from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
 from adapt_itc.training.optimizers import build_param_groups
 from adapt_itc.training.strategies import apply_adaptation
-from adapt_itc.training.strategies.freezing import count_parameters
 from adapt_itc.training.strategies.lora import scoped_target_regex
+from adapt_itc.utils.misc import count_parameters
 
 BODY = "backbone.body."
 
@@ -172,9 +172,8 @@ def test_is_pretrained_backbone():
     assert is_pretrained_backbone(cfg.model)
 
 
-def test_freeze_batchnorm_preserves_outputs_and_loads_old_checkpoints():
-    """Eval-mode outputs are unchanged, and pre-fix state dicts (with
-    ``num_batches_tracked``) load into the converted model with no missing keys."""
+def test_freeze_batchnorm_preserves_outputs():
+    """Eval-mode outputs are unchanged after converting BatchNorm to FrozenBatchNorm2d."""
     from adapt_itc.training.strategies.freezing import freeze_batchnorm
 
     model, _, _, _ = build("resnet50", "full")  # plain BN
@@ -183,7 +182,6 @@ def test_freeze_batchnorm_preserves_outputs_and_loads_old_checkpoints():
         if isinstance(m, torch.nn.BatchNorm2d):  # non-trivial stats
             m.running_mean.uniform_(-1, 1)
             m.running_var.uniform_(0.5, 2)
-    old_sd = {k: v.clone() for k, v in body.state_dict().items()}
     x = torch.randn(1, 3, 64, 64)
     body.eval()
     with torch.no_grad():
@@ -194,6 +192,3 @@ def test_freeze_batchnorm_preserves_outputs_and_loads_old_checkpoints():
         out = body(x)
     for k in ref:
         torch.testing.assert_close(out[k], ref[k], rtol=1e-4, atol=1e-4)
-
-    missing, unexpected = body.load_state_dict(old_sd, strict=False)
-    assert not missing and not unexpected
