@@ -18,6 +18,45 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — Swin LoRA adapters never trained (Swin `lora` == Swin `frozen`)
+- **Symptom:** With `adaptation.method: lora` and the Swin backbone, all 96 LoRA tensors (1.16M
+  params on `qkv`/`proj`) got no gradient and stayed at init (`lora_B` = 0). Existing Swin `lora`
+  results match Swin `frozen` within 0.005 bbox/mask mAP50 for every seed and split.
+- **Cause:** torchvision's `ShiftedWindowAttentionV2.forward` passes `self.qkv.weight` /
+  `self.proj.weight` to the functional `shifted_window_attention` and never calls `self.qkv(x)`.
+  PEFT's LoRA acts only in the wrapped layer's `forward`, so it was silently bypassed. ResNet and
+  ConvNeXt call their targets as modules and were unaffected.
+- **Fix:**
+  - `models/backbones/custom.py`: `TorchvisionSwinV2Backbone` swaps each attention module's class
+    to `LoRAAwareShiftedWindowAttentionV2`. It runs the same functional but gets weights from
+    `effective_linear_params`: base weight + active, unmerged LoRA delta (`B @ A * scale`).
+    Parameters, state-dict keys and the RNG stream are unchanged, and without adapters the output
+    is bit-identical.
+  - LoRA dropout (0.05) can't apply to `qkv`/`proj` in this weight form. It still applies to the
+    MLP targets.
+  - `models/backbones/registry.py`: Swin `lora_targets` are now `qkv`, `proj`, `mlp.0`, `mlp.3`
+    (attention + MLP; chosen 2026-12-15). Trainable body params under Swin `lora`: 3.08M (rank 16).
+- **Affected runs:** All Swin `lora` runs (`s1`–`s3` × `full`/`quarter`): **invalid, re-run.** They
+  are effectively frozen-backbone runs. Any Swin LoRA vs. frozen comparison drawn from them is void.
+- **Verify:**
+  - `tests/test_swin.py`: stock-vs-patched attention equality, LoRA output equals merged weights,
+    adapters get gradients, and the adapted-module set (24 blocks × 4, no `cpb_mlp`/`reduction`).
+  - `tests/test_task_model.py` now asserts that **every** trainable parameter gets a gradient, for
+    every backbone × method (Swin/ConvNeXt cases are `slow`).
+
+### 2026-12-15 — Swin classifier norm and head inside the body
+- **Symptom:** Swin's ImageNet classifier `norm` (2k params) and `head` (1.03M params) sat in
+  `backbone.body` but are never used by detection. Under `full` they counted as trainable and got no
+  gradient; they inflated total parameter counts for every method. DDP would have needed
+  `find_unused_parameters=True`.
+- **Fix:** `TorchvisionSwinV2Backbone` replaces `body.norm` and `body.head` with `nn.Identity()`
+  after loading weights (no RNG draws, so seeded runs are unaffected).
+- **Affected runs:** Swin parameter counts only. Subtract 1,027,048 from old Swin body/total counts
+  (and from trainable counts under `full`). Training was unaffected: AdamW skips params with no
+  gradient. Loading an old Swin checkpoint now reports those keys as unexpected (a warning).
+- **Verify:** `tests/test_swin.py::test_swin_backbone_layout`; the every-parameter-gets-a-gradient
+  check in `tests/test_task_model.py`.
+
 ### 2026-12-15 — Tested `last.ckpt` instead of the best; augmented validation
 - **Symptom:** Runs that stopped early were tested on weights from 15 epochs past their best
   validation score. Example: `s1_convnext_lora_full` peaked at val bbox mAP50 0.531 (epoch 10) but
@@ -169,7 +208,6 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| Swin's unused classifier head and final norm sit inside the body; they count as trainable under `full` (inflating parameter counts) and would need `find_unused_parameters` under DDP. | `models/backbones/custom.py` | Swin `full` parameter-efficiency numbers. |
 | Re-running into an existing run dir: Lightning likely writes `last-v1.ckpt` while `config.yaml` is overwritten and `predict.py` loads the old `last.ckpt`. | `utils/run.make_run_dir` | Any re-run experiment name. |
 | `postprocess.py` imports `mask_to_polygons` from untracked `archive/` (breaks on a fresh clone); `collect_preds` hard-codes `batch_size = 1`. | `inference/postprocess.py` | Only offline post-processing. |
 | Minor/latent: the histogram matcher returns uint8 0–255 for float [0,1] input; `make_yaml_safe` keeps tuples, which `yaml.dump` writes as `!!python/tuple`; dataset `area` isn't updated and masks aren't filtered if albumentations drops a box. | `inference/postprocess.py`, `utils/io.py`, `datasets/dataset.py` | None currently. |

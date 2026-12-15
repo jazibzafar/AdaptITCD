@@ -33,8 +33,12 @@ def test_train_and_eval_forward(arch, method):
     total = sum(losses.values())
     assert torch.isfinite(total)
     total.backward()
-    grads = [p.grad for p in model.parameters() if p.requires_grad]
-    assert any(g is not None for g in grads)
+    # Every trainable parameter must get a gradient: catches adapters that the forward
+    # bypasses (Swin LoRA once did) and unused modules (DDP needs find_unused_parameters).
+    no_grad = [
+        n for n, p in model.named_parameters() if p.requires_grad and p.grad is None
+    ]
+    assert not no_grad, no_grad[:10]
     assert all(p.grad is None for p in model.parameters() if not p.requires_grad)
 
     model.eval()

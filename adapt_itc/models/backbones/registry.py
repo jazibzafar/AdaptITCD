@@ -94,7 +94,6 @@ BACKBONES: dict[str, BackboneSpec] = {
         builder=TorchvisionSwinV2Backbone,
         # features.{1,3,5,7} are stages; the patch merges features.{2,4,6} go with the preceding
         # stage, as in the original Swin layout (downsample at the end of each stage).
-        # ``body.norm``/``body.head`` are unused by detection and fall through to the top id.
         layer_id_fn=_prefix_layer_id(
             {
                 "body.features.0": 0,  # patch embedding
@@ -109,7 +108,9 @@ BACKBONES: dict[str, BackboneSpec] = {
             NUM_LLRD_LAYERS - 1,
         ),
         num_layers=NUM_LLRD_LAYERS,
-        lora_targets=("qkv", "proj"),
+        # Attention (via LoRAAwareShiftedWindowAttentionV2) and MLP linears; "mlp.0" can't match
+        # "cpb_mlp.0" because targets are anchored on a "." (see lora.scoped_target_regex).
+        lora_targets=("qkv", "proj", "mlp.0", "mlp.3"),
     ),
 }
 

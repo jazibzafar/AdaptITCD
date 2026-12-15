@@ -48,7 +48,7 @@ def test_lora_scope_and_trainability(arch):
     model, spec, _, summary = build(arch, "lora")
     adapted = summary["lora"]["adapted_modules"]
     assert adapted and all(m.startswith(BODY) for m in adapted)
-    assert all(m.rsplit(".", 1)[-1] in spec.lora_targets for m in adapted)
+    assert all(any(m.endswith("." + t) for t in spec.lora_targets) for m in adapted)
     for name, p in model.named_parameters():
         if name.startswith(BODY):
             assert p.requires_grad == ("lora_" in name), name
@@ -118,7 +118,7 @@ def _expected_layer_id(arch, name):
             return 4  # final norm == norms.3, on the stage-3 output
     if arch == "swin" and parts[1] == "features":
         return (int(parts[2]) + 1) // 2  # 0->0, 1,2->1, 3,4->2, 5,6->3, 7->4
-    return None  # unused parts (swin's norm/head): top id
+    return None  # unmapped: should not exist
 
 
 @pytest.mark.parametrize("arch", archs())
@@ -132,16 +132,9 @@ def test_llrd_layer_ids(arch):
     for name, _ in body.named_parameters():
         expected = _expected_layer_id(arch, name)
         assert spec.layer_id_fn(name) == (top if expected is None else expected), name
-    if arch == "swin":  # only the unused classifier parts may fall through
-        assert {
-            n.split(".")[1]
-            for n, _ in body.named_parameters()
-            if _expected_layer_id(arch, n) is None
-        } == {"norm", "head"}
-    else:
-        assert all(
-            _expected_layer_id(arch, n) is not None for n, _ in body.named_parameters()
-        )
+    assert all(
+        _expected_layer_id(arch, n) is not None for n, _ in body.named_parameters()
+    )
 
 
 @pytest.mark.parametrize("method", ["frozen", "lora"])

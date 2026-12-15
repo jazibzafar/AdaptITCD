@@ -12,6 +12,10 @@ import torch
 from torch import nn
 from torchvision.models import resnet50, swin_v2_b
 from torchvision.models.feature_extraction import create_feature_extractor
+from torchvision.models.swin_transformer import (
+    ShiftedWindowAttentionV2,
+    shifted_window_attention,
+)
 
 from adapt_itc.models.backbones.dinov3_convnext import ConvNeXt
 from adapt_itc.utils.ckpt_tools import model_replace_prefix
@@ -42,6 +46,53 @@ class ResNet50Backbone(nn.Module):
         return self.body(x)
 
 
+def effective_linear_params(
+    layer: nn.Module,
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """``(weight, bias)`` of a Linear, plus the delta of any active, unmerged PEFT LoRA adapter.
+
+    For layers whose owner passes ``.weight`` to a functional instead of calling the module: PEFT's
+    LoRA only acts in the wrapper's ``forward``, so it would otherwise be silently bypassed. LoRA
+    dropout can't be applied in this weight form (it acts on the adapter's input).
+    """
+    weight = layer.weight  # PEFT layers proxy .weight/.bias to the base layer
+    if hasattr(layer, "get_delta_weight") and not (
+        layer.disable_adapters or layer.merged
+    ):
+        for name in layer.active_adapters:
+            if name not in layer.lora_A:
+                continue
+            if layer.use_dora.get(name):
+                raise NotImplementedError("DoRA is not supported here")
+            weight = weight + layer.get_delta_weight(name)
+    return weight, layer.bias
+
+
+class LoRAAwareShiftedWindowAttentionV2(ShiftedWindowAttentionV2):
+    """torchvision's ``ShiftedWindowAttentionV2.forward`` with ``qkv``/``proj`` weights taken from
+    ``effective_linear_params``, so LoRA on them trains. Without adapters the computation is
+    identical. Same parameters and state-dict keys as the parent: only ``__class__`` is swapped."""
+
+    def forward(self, x: torch.Tensor):
+        qkv_weight, qkv_bias = effective_linear_params(self.qkv)
+        proj_weight, proj_bias = effective_linear_params(self.proj)
+        return shifted_window_attention(
+            x,
+            qkv_weight,
+            proj_weight,
+            self.get_relative_position_bias(),
+            self.window_size,
+            self.num_heads,
+            shift_size=self.shift_size,
+            attention_dropout=self.attention_dropout,
+            dropout=self.dropout,
+            qkv_bias=qkv_bias,
+            proj_bias=proj_bias,
+            logit_scale=self.logit_scale,
+            training=self.training,
+        )
+
+
 class TorchvisionSwinV2Backbone(nn.Module):
     def __init__(self, checkpoint_path=None):
         super().__init__()
@@ -52,6 +103,14 @@ class TorchvisionSwinV2Backbone(nn.Module):
             missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
             _report_load("SwinV2-B", checkpoint_path, missing, unexpected)
 
+        # Detection uses only ``features``: drop the classifier's final norm and head so no
+        # parameter goes unused (inflated counts; DDP would need find_unused_parameters).
+        base_model.norm = nn.Identity()
+        base_model.head = nn.Identity()
+        # torchvision's attention feeds qkv/proj weights to a functional, bypassing LoRA wrappers.
+        for module in base_model.modules():
+            if type(module) is ShiftedWindowAttentionV2:
+                module.__class__ = LoRAAwareShiftedWindowAttentionV2
         self.body = base_model
         # Alias of self.body.features (registered twice, as in the old wrapper).
         self.features = self.body.features
