@@ -1,7 +1,7 @@
 import numpy as np
 from pycocotools import mask as mask_utils
 
-from archive.test_reading_ckpt import mask_to_polygons
+from adapt_itc.utils.coco_tools import mask_to_polygons
 
 
 def match_rgb_histogram_with_exclusions(target_image, ref_hist, exclude_values=None):
@@ -85,18 +85,16 @@ def match_rgb_histogram_with_exclusions(target_image, ref_hist, exclude_values=N
     return matched_image.astype(original_dtype)
 
 
-def collect_preds(outputs, score_threshold, filter_tree_groups=True):
+def collect_preds(outputs, score_threshold, batch_size=1, filter_tree_groups=True):
     """
     Filter low confidence predictions (based on bbox confidence) and create a dict for each tile.
     :param tile_names: list; names of all the tiles in a batch
     :param outputs: mask rcnn pred outputs
     :param score_threshold: min confidence score to keep the annotation
+    :param batch_size: batch size when running the model
     :param filter_tree_groups: trigger it true to filter out tree group preds and keep only single tree preds
     :return: dict with key tile_name and values all annotations
     """
-    # assert len(tile_names) == len(outputs), "len(tile_names) /= len(outputs)"
-    # infer batch size from the size of tile_names and outputs
-    batch_size = 1
     pred_list = []
     for i in range(batch_size):
         # current_tile = tile_names[i]  # is a string
