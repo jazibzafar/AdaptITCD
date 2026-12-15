@@ -101,6 +101,49 @@ def test_llrd_groups(arch):
     )
 
 
+def _expected_layer_id(arch, name):
+    """Independent statement of the intended LLRD map (name relative to the body wrapper)."""
+    parts = name.split(".")  # e.g. ["body", "layer1", "0", "conv1", "weight"]
+    if arch == "resnet50":
+        if parts[1] in ("conv1", "bn1"):
+            return 0
+        return int(parts[1][len("layer") :])
+    if arch == "convnext":
+        if parts[1] == "downsample_layers":
+            k = int(parts[2])
+            return 0 if k == 0 else k + 1  # with the stage it feeds
+        if parts[1] == "stages":
+            return int(parts[2]) + 1
+        if parts[1] in ("norm", "norms"):
+            return 4  # final norm == norms.3, on the stage-3 output
+    if arch == "swin" and parts[1] == "features":
+        return (int(parts[2]) + 1) // 2  # 0->0, 1,2->1, 3,4->2, 5,6->3, 7->4
+    return None  # unused parts (swin's norm/head): top id
+
+
+@pytest.mark.parametrize("arch", archs())
+def test_llrd_layer_ids(arch):
+    """Every body parameter gets the intended LLRD layer (guards the substring-match bug)."""
+    from adapt_itc.models.backbones.registry import get_backbone_spec
+
+    spec = get_backbone_spec(arch)
+    body = spec.builder(checkpoint_path=None)
+    top = spec.num_layers - 1
+    for name, _ in body.named_parameters():
+        expected = _expected_layer_id(arch, name)
+        assert spec.layer_id_fn(name) == (top if expected is None else expected), name
+    if arch == "swin":  # only the unused classifier parts may fall through
+        assert {
+            n.split(".")[1]
+            for n, _ in body.named_parameters()
+            if _expected_layer_id(arch, n) is None
+        } == {"norm", "head"}
+    else:
+        assert all(
+            _expected_layer_id(arch, n) is not None for n, _ in body.named_parameters()
+        )
+
+
 @pytest.mark.parametrize("method", ["frozen", "lora"])
 def test_simple_groups_only_trainable(method):
     model, spec, cfg, _ = build("resnet50", method)

@@ -18,6 +18,29 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-15 — LLRD layer maps matched substrings
+- **Symptom:** Under `adaptation.method: full`, some backbone parameters got the wrong
+  layer-wise learning rate:
+  - ResNet50: every bottleneck's `conv1`/`bn1` (in all of `layer1`–`layer4`) got layer 0, the stem's
+    id (LR × 0.24 at `layer_decay` 0.75), about a third of the body.
+  - ConvNeXt: `downsample_layers.1`–`3` and the final `norm` fell through to the top id, so they
+    trained at the full base LR, like the FPN and heads.
+- **Cause:** `registry._substring_layer_id` tested `key in name`, so `"conv1"` matched
+  `layer3.2.conv1`. The ConvNeXt map had no entries for `downsample_layers.1-3` or `norm`.
+- **Fix:** `models/backbones/registry.py` now uses `_prefix_layer_id`, which matches
+  `name.startswith(prefix + ".")`.
+  - ConvNeXt: `downsample_layers.k` goes with `stages.k`, the stage it feeds (ids 2, 3, 4), as in
+    the ConvNeXt LLRD recipe. `norm` (== `norms.3`, the stage-3 output norm) gets id 4.
+  - Swin: assignments are unchanged (checked parameter by parameter). Its unused `norm`/`head`
+    still get the top id.
+- **Affected runs:**
+  - ConvNeXt `full` (`s1`–`s3` × `full`/`quarter` in `Fine_Tuning_Strategies/`): **re-run**.
+    They are not comparable with ConvNeXt `full` runs trained after this fix.
+  - ResNet `full`: already unusable (see the BatchNorm entry).
+  - `frozen`/`lora` runs and all Swin runs: unaffected (no LLRD, or the same map).
+- **Verify:** `tests/test_strategies.py::test_llrd_layer_ids` checks every body parameter against
+  an independently written map for each backbone (ConvNeXt/Swin cases are `slow`).
+
 ### 2026-12-15 — Legacy stack and backward compatibility removed
 - **Change:** Deleted `adapt_itc/SimplifiedMaskRCNN.py`, `adapt_itc/modules/`,
   `adapt_itc/load_pretrained.py`, `configs/train_oam_tcd.yaml` and `tests/test_legacy_parity.py`.
@@ -111,7 +134,6 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| LLRD layer maps match substrings: in ResNet, every bottleneck `conv1`/`bn1` gets layer 0 (LR × 0.24); in ConvNeXt, `downsample_layers.1-3` and the final norm get the full LR. Kept on purpose so results stay comparable with existing runs. | `models/backbones/registry.py` | All `full` runs (ResNet, ConvNeXt). |
 | Early stopping can never fire: 2 validations (every 5 epochs of 10) vs patience 3. Test uses `last`, not the best checkpoint. Validation uses training augmentations. | `configs/experiments/maskrcnn_oamtcd.yaml`, `datasets/datamodule.py` | Validation is effectively log-only. |
 | Swin's unused classifier head and final norm sit inside the body; they count as trainable under `full` (inflating parameter counts) and would need `find_unused_parameters` under DDP. | `models/backbones/custom.py` | Swin `full` parameter-efficiency numbers. |
 | Re-running into an existing run dir: Lightning likely writes `last-v1.ckpt` while `config.yaml` is overwritten and `predict.py` loads the old `last.ckpt`. | `utils/run.make_run_dir` | Any re-run experiment name. |
