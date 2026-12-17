@@ -17,3 +17,6 @@ preds/
 
 # Claude
 .claude/
+
+# pip install -e metadata
+*.egg-info/

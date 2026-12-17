@@ -54,7 +54,7 @@ def _git(*args: str) -> str | None:
         return subprocess.check_output(
             ["git", "-C", repo, *args], stderr=subprocess.DEVNULL, text=True
         ).strip()
-    except (OSError, subprocess.CalledProcessError):
+    except OSError, subprocess.CalledProcessError:
         return None
 
 
