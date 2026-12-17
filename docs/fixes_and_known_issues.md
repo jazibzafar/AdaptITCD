@@ -275,14 +275,17 @@ To add an entry, copy the template:
   same value, otherwise the second one silently wins on load.
 - **Swin backbone weights appear under two prefixes.** `TorchvisionSwinV2Backbone.features` aliases
   `body.features`, so its state dict has both `...body.features.*` and `...features.*` keys.
-- **Python environment:** use the conda env `ssl-forest`. Base anaconda is Python 3.9 and cannot
-  import the code.
+- **Python environment:** use the conda env `dl4rest` (Python 3.14, torch 2.14, Lightning 2.6;
+  since 2026-12-17). It replaces `ssl-forest` (Python 3.10, torch 2.4). Base anaconda is Python 3.9
+  and cannot import the code. The same seed does **not** give the same numbers in both envs: Swin
+  and ConvNeXt from-scratch inits differ, and CPU losses differ by 1e-4 to 30 % (ResNet `full` from
+  scratch). `tests/golden/` is recorded in `dl4rest`; don't compare runs across the two envs as if
+  they were repeats.
 
 ---
 
 ## Open
 
-None as of 2026-12-15. Add new rows here:
-
 | Issue | Where | Impact on existing runs |
 |---|---|---|
+| **Lightning 2.6: `last.ckpt` is stale when a best checkpoint is monitored.** With `save_top_k=1` + `save_last=True`, `last.ckpt` is only rewritten when the top-k checkpoint is (seen 2026-12-17: 3 epochs, best at epoch 1 → `last.ckpt` holds epoch 1). `train.py` tests `best.ckpt`, so normal runs are fine, but its fallback to `last.ckpt` (monitor set, no best) would test stale weights. To be fixed in step 2 of `docs/io_config_redesign.md`: test the in-memory final weights instead of `last.ckpt`. Pinned by the `xfail` in `tests/test_checkpointing.py`. | `scripts/train.py::select_test_checkpoint`, Lightning `ModelCheckpoint` | None: runs so far were made with Lightning 2.4 (`ssl-forest`), where `last.ckpt` is the final epoch |

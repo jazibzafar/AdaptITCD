@@ -58,6 +58,12 @@ def _fit(run_dir, best_checkpoint):
     return ckpt_callback
 
 
+@pytest.mark.xfail(
+    tuple(int(x) for x in L.__version__.split(".")[:2]) >= (2, 6),
+    reason="Lightning >= 2.6 leaves last.ckpt at the best epoch when a monitor is set; "
+    "see 'Open' in docs/fixes_and_known_issues.md (fixed by the IO redesign, step 2)",
+    strict=True,
+)
 def test_best_checkpoint_is_tested_and_predicted(tmp_path):
     ckpt_callback = _fit(tmp_path, best_checkpoint=True)
     assert sorted(f for f in os.listdir(tmp_path) if f.endswith(".ckpt")) == [
