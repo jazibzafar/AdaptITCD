@@ -1,0 +1,241 @@
+{
+ "arch": "swin",
+ "method": "frozen",
+ "param_groups": [
+  {
+   "lr": 0.0001,
+   "name": "decay",
+   "names_sha": "7b84e7fcb30272ad",
+   "num_params": 19975680,
+   "num_tensors": 21,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 0.0001,
+   "name": "no_decay",
+   "names_sha": "ab3ec8027ffa2d64",
+   "num_params": 5665,
+   "num_tensors": 21,
+   "weight_decay": 0.0
+  }
+ ],
+ "pretrained": false,
+ "state": {
+  "keys_sha": "afea2180ecfd7fe0",
+  "num_keys": 932,
+  "prefixes": {
+   "backbone.body.body.features": {
+    "keys_sha": "42c7302efd165146",
+    "values_sha": "03cdf120ebaed91b"
+   },
+   "backbone.body.features.0": {
+    "keys_sha": "77a431dba2bdde49",
+    "values_sha": "aaf65f6a6b571108"
+   },
+   "backbone.body.features.1": {
+    "keys_sha": "6563048585c895a5",
+    "values_sha": "05e0bbeeeb97b99a"
+   },
+   "backbone.body.features.2": {
+    "keys_sha": "a23d2e640932540e",
+    "values_sha": "41b78e7abc9f77cb"
+   },
+   "backbone.body.features.3": {
+    "keys_sha": "d5c558474b66bfb0",
+    "values_sha": "f7b0fe8d4624acfa"
+   },
+   "backbone.body.features.4": {
+    "keys_sha": "888a5d727dc475bd",
+    "values_sha": "f52285cef1c1c809"
+   },
+   "backbone.body.features.5": {
+    "keys_sha": "89adf820b279dca4",
+    "values_sha": "4f71babdca4c4a67"
+   },
+   "backbone.body.features.6": {
+    "keys_sha": "aad10b145e242f78",
+    "values_sha": "711c92c48b70d224"
+   },
+   "backbone.body.features.7": {
+    "keys_sha": "3fe26de2d09e5dc9",
+    "values_sha": "47a412ff02e8e943"
+   },
+   "backbone.fpn.inner_blocks.0": {
+    "keys_sha": "c46aa5050a519e53",
+    "values_sha": "34afcbaf65f961c9"
+   },
+   "backbone.fpn.inner_blocks.1": {
+    "keys_sha": "6bfb948a1b30bfca",
+    "values_sha": "f6ab750832322a04"
+   },
+   "backbone.fpn.inner_blocks.2": {
+    "keys_sha": "cc3f6d24b5c20000",
+    "values_sha": "d4e109e9fd0b4a1b"
+   },
+   "backbone.fpn.inner_blocks.3": {
+    "keys_sha": "c25cb262ee25b397",
+    "values_sha": "868351eba239bb37"
+   },
+   "backbone.fpn.layer_blocks.0": {
+    "keys_sha": "e700095a31c96cf9",
+    "values_sha": "3cefc996bc9fbb78"
+   },
+   "backbone.fpn.layer_blocks.1": {
+    "keys_sha": "f5607b9a4ad18597",
+    "values_sha": "da47d2ebe88ef986"
+   },
+   "backbone.fpn.layer_blocks.2": {
+    "keys_sha": "47ecf3470771b85e",
+    "values_sha": "ff8ce5224464f204"
+   },
+   "backbone.fpn.layer_blocks.3": {
+    "keys_sha": "50bf192044191966",
+    "values_sha": "a3126410a96c5869"
+   },
+   "roi_heads.box_head.fc6.bias": {
+    "keys_sha": "d674829d3b513635",
+    "values_sha": "e22888fd524c13d7"
+   },
+   "roi_heads.box_head.fc6.weight": {
+    "keys_sha": "d51520fda0cffd88",
+    "values_sha": "2e917c7140732157"
+   },
+   "roi_heads.box_head.fc7.bias": {
+    "keys_sha": "7090e8e84c2bd462",
+    "values_sha": "47c7f25ebcbf3741"
+   },
+   "roi_heads.box_head.fc7.weight": {
+    "keys_sha": "915443019bb1cd06",
+    "values_sha": "d131eab71af973d6"
+   },
+   "roi_heads.box_predictor.bbox_pred.bias": {
+    "keys_sha": "857cf8760c5e63c1",
+    "values_sha": "03de2b452e494b7d"
+   },
+   "roi_heads.box_predictor.bbox_pred.weight": {
+    "keys_sha": "3e29e3850713e3bd",
+    "values_sha": "09b1c3b677bc3eda"
+   },
+   "roi_heads.box_predictor.cls_score.bias": {
+    "keys_sha": "fb8b6feb5b9c6603",
+    "values_sha": "0537021a9fd8f5f5"
+   },
+   "roi_heads.box_predictor.cls_score.weight": {
+    "keys_sha": "49d755336b90d3c3",
+    "values_sha": "86e7d0d3760bccf8"
+   },
+   "roi_heads.mask_head.0.0": {
+    "keys_sha": "1b011a18871ee228",
+    "values_sha": "b1ad5dd5239a16b9"
+   },
+   "roi_heads.mask_head.1.0": {
+    "keys_sha": "68dc4c5d4ebe27fb",
+    "values_sha": "8f64cc4cdb2f19f7"
+   },
+   "roi_heads.mask_head.2.0": {
+    "keys_sha": "a3727e9c5440da7c",
+    "values_sha": "3f169e3a8c6f24ce"
+   },
+   "roi_heads.mask_head.3.0": {
+    "keys_sha": "ad6ebb26d8a7eef1",
+    "values_sha": "478e79b5ecaa12ec"
+   },
+   "roi_heads.mask_predictor.conv5_mask.bias": {
+    "keys_sha": "d90b341e36c41f12",
+    "values_sha": "444ff6c3f897f346"
+   },
+   "roi_heads.mask_predictor.conv5_mask.weight": {
+    "keys_sha": "3682df27ed381dee",
+    "values_sha": "8af91edbdf1907a3"
+   },
+   "roi_heads.mask_predictor.mask_fcn_logits.bias": {
+    "keys_sha": "3436e0f881a88f3b",
+    "values_sha": "a91df7d4d1b8eb88"
+   },
+   "roi_heads.mask_predictor.mask_fcn_logits.weight": {
+    "keys_sha": "fcfd399fb3a6e428",
+    "values_sha": "61f58d5e8b79026d"
+   },
+   "rpn.head.bbox_pred.bias": {
+    "keys_sha": "9791010946e25816",
+    "values_sha": "f6e1c79994181ea8"
+   },
+   "rpn.head.bbox_pred.weight": {
+    "keys_sha": "1f9ad19d4b6049e0",
+    "values_sha": "4f3a143a241fbb8c"
+   },
+   "rpn.head.cls_logits.bias": {
+    "keys_sha": "effeb368a6045c85",
+    "values_sha": "4974cb27cd575ff6"
+   },
+   "rpn.head.cls_logits.weight": {
+    "keys_sha": "73c34c8987453a63",
+    "values_sha": "007b9ca48f8c4c17"
+   },
+   "rpn.head.conv.0": {
+    "keys_sha": "53777a3bb9a9d2e8",
+    "values_sha": "307ae139f713f5b8"
+   }
+  },
+  "values_sha": "872b1e062e09e36a"
+ },
+ "torch": "2.14.1+cu126",
+ "train": [
+  {
+   "losses": {
+    "loss_box_reg": 0.049579303711652756,
+    "loss_classifier": 1.0283199548721313,
+    "loss_mask": 1.865737795829773,
+    "loss_objectness": 0.756181001663208,
+    "loss_rpn_box_reg": 0.16668324172496796
+   },
+   "lrs": [
+    0.0,
+    0.0
+   ],
+   "total": 3.8665010929107666
+  },
+  {
+   "losses": {
+    "loss_box_reg": 0.09726203978061676,
+    "loss_classifier": 1.0354982614517212,
+    "loss_mask": 5.700176239013672,
+    "loss_objectness": 0.7719488143920898,
+    "loss_rpn_box_reg": 0.17697864770889282
+   },
+   "lrs": [
+    5e-05,
+    5e-05
+   ],
+   "total": 7.781863689422607
+  },
+  {
+   "losses": {
+    "loss_box_reg": 0.12821277976036072,
+    "loss_classifier": 0.1912727802991867,
+    "loss_mask": 6.955667018890381,
+    "loss_objectness": 0.584947943687439,
+    "loss_rpn_box_reg": 0.2026052623987198
+   },
+   "lrs": [
+    0.0001,
+    0.0001
+   ],
+   "total": 8.062705993652344
+  },
+  {
+   "losses": {
+    "loss_box_reg": 0.10540848970413208,
+    "loss_classifier": 0.38247549533843994,
+    "loss_mask": 3.400186061859131,
+    "loss_objectness": 0.527651846408844,
+    "loss_rpn_box_reg": 0.13762445747852325
+   },
+   "lrs": [
+    9.924038765061042e-05,
+    9.924038765061042e-05
+   ],
+   "total": 4.553346157073975
+  }
+ ]
+}

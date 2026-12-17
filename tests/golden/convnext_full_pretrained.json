@@ -1,0 +1,341 @@
+{
+ "arch": "convnext",
+ "method": "full",
+ "param_groups": [
+  {
+   "lr": 2.3730468750000002e-05,
+   "name": "body_layer_0_decay",
+   "names_sha": "8011368f3d8d6703",
+   "num_params": 4608,
+   "num_tensors": 1,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 2.3730468750000002e-05,
+   "name": "body_layer_0_no_decay",
+   "names_sha": "23274c1d4777d592",
+   "num_params": 288,
+   "num_tensors": 3,
+   "weight_decay": 0.0
+  },
+  {
+   "lr": 3.1640625e-05,
+   "name": "body_layer_1_decay",
+   "names_sha": "c1f0a21f43e4be82",
+   "num_params": 235296,
+   "num_tensors": 9,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 3.1640625e-05,
+   "name": "body_layer_1_no_decay",
+   "names_sha": "bcd35e35d6de3d5e",
+   "num_params": 2592,
+   "num_tensors": 18,
+   "weight_decay": 0.0
+  },
+  {
+   "lr": 4.21875e-05,
+   "name": "body_layer_2_decay",
+   "names_sha": "1b23953136d6e175",
+   "num_params": 986688,
+   "num_tensors": 10,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 4.21875e-05,
+   "name": "body_layer_2_no_decay",
+   "names_sha": "6fc5e4f106988e4b",
+   "num_params": 5568,
+   "num_tensors": 21,
+   "weight_decay": 0.0
+  },
+  {
+   "lr": 5.6250000000000005e-05,
+   "name": "body_layer_3_decay",
+   "names_sha": "b71a0edc071f8e6f",
+   "num_params": 32653440,
+   "num_tensors": 82,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 5.6250000000000005e-05,
+   "name": "body_layer_3_no_decay",
+   "names_sha": "ace15f1861507049",
+   "num_params": 94080,
+   "num_tensors": 165,
+   "weight_decay": 0.0
+  },
+  {
+   "lr": 7.500000000000001e-05,
+   "name": "body_layer_4_decay",
+   "names_sha": "24587732925b860c",
+   "num_params": 15448320,
+   "num_tensors": 10,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 7.500000000000001e-05,
+   "name": "body_layer_4_no_decay",
+   "names_sha": "b3ace7b7e1945d6e",
+   "num_params": 23808,
+   "num_tensors": 23,
+   "weight_decay": 0.0
+  },
+  {
+   "lr": 0.0001,
+   "name": "head_decay",
+   "names_sha": "7b84e7fcb30272ad",
+   "num_params": 19852800,
+   "num_tensors": 21,
+   "weight_decay": 0.05
+  },
+  {
+   "lr": 0.0001,
+   "name": "head_no_decay",
+   "names_sha": "ab3ec8027ffa2d64",
+   "num_params": 5665,
+   "num_tensors": 21,
+   "weight_decay": 0.0
+  }
+ ],
+ "pretrained": true,
+ "state": {
+  "keys_sha": "23577bc039b4730d",
+  "num_keys": 386,
+  "prefixes": {
+   "backbone.body.body.downsample_layers": {
+    "keys_sha": "9af6bfe5dda7cf10",
+    "values_sha": "7854e6a245f4d893"
+   },
+   "backbone.body.body.norm": {
+    "keys_sha": "7c0439d57b0caf4c",
+    "values_sha": "3a75aaa05608b2fb"
+   },
+   "backbone.body.body.norms": {
+    "keys_sha": "998afb9f06e9254d",
+    "values_sha": "3a75aaa05608b2fb"
+   },
+   "backbone.body.body.stages": {
+    "keys_sha": "f5e80f0625c13b71",
+    "values_sha": "3fe6f5eb12baa79c"
+   },
+   "backbone.fpn.inner_blocks.0": {
+    "keys_sha": "c46aa5050a519e53",
+    "values_sha": "b9c35da00e1c332e"
+   },
+   "backbone.fpn.inner_blocks.1": {
+    "keys_sha": "6bfb948a1b30bfca",
+    "values_sha": "5707904e53e0db04"
+   },
+   "backbone.fpn.inner_blocks.2": {
+    "keys_sha": "cc3f6d24b5c20000",
+    "values_sha": "6fa9199f9a4c2d16"
+   },
+   "backbone.fpn.inner_blocks.3": {
+    "keys_sha": "c25cb262ee25b397",
+    "values_sha": "be3a571bca25a2ae"
+   },
+   "backbone.fpn.layer_blocks.0": {
+    "keys_sha": "e700095a31c96cf9",
+    "values_sha": "40d76f344ce966bf"
+   },
+   "backbone.fpn.layer_blocks.1": {
+    "keys_sha": "f5607b9a4ad18597",
+    "values_sha": "a9f26a3bb2529e3d"
+   },
+   "backbone.fpn.layer_blocks.2": {
+    "keys_sha": "47ecf3470771b85e",
+    "values_sha": "ff55b2191e6446c3"
+   },
+   "backbone.fpn.layer_blocks.3": {
+    "keys_sha": "50bf192044191966",
+    "values_sha": "e967f3cfc72b7b45"
+   },
+   "roi_heads.box_head.fc6.bias": {
+    "keys_sha": "d674829d3b513635",
+    "values_sha": "5a61f0213088fbb6"
+   },
+   "roi_heads.box_head.fc6.weight": {
+    "keys_sha": "d51520fda0cffd88",
+    "values_sha": "55e7c424239f5fa0"
+   },
+   "roi_heads.box_head.fc7.bias": {
+    "keys_sha": "7090e8e84c2bd462",
+    "values_sha": "e4da0b4c5e46cd8c"
+   },
+   "roi_heads.box_head.fc7.weight": {
+    "keys_sha": "915443019bb1cd06",
+    "values_sha": "770b424c6778d3cb"
+   },
+   "roi_heads.box_predictor.bbox_pred.bias": {
+    "keys_sha": "857cf8760c5e63c1",
+    "values_sha": "59fa9fdd7b3d4ff3"
+   },
+   "roi_heads.box_predictor.bbox_pred.weight": {
+    "keys_sha": "3e29e3850713e3bd",
+    "values_sha": "95b4de9c50e6caf6"
+   },
+   "roi_heads.box_predictor.cls_score.bias": {
+    "keys_sha": "fb8b6feb5b9c6603",
+    "values_sha": "045bf240fab1226c"
+   },
+   "roi_heads.box_predictor.cls_score.weight": {
+    "keys_sha": "49d755336b90d3c3",
+    "values_sha": "588ed2d930b613b6"
+   },
+   "roi_heads.mask_head.0.0": {
+    "keys_sha": "1b011a18871ee228",
+    "values_sha": "5faa0c84617cc11b"
+   },
+   "roi_heads.mask_head.1.0": {
+    "keys_sha": "68dc4c5d4ebe27fb",
+    "values_sha": "cea7eb943f2ab09f"
+   },
+   "roi_heads.mask_head.2.0": {
+    "keys_sha": "a3727e9c5440da7c",
+    "values_sha": "76745ae84bb11600"
+   },
+   "roi_heads.mask_head.3.0": {
+    "keys_sha": "ad6ebb26d8a7eef1",
+    "values_sha": "bfbcdc2a72339da2"
+   },
+   "roi_heads.mask_predictor.conv5_mask.bias": {
+    "keys_sha": "d90b341e36c41f12",
+    "values_sha": "d77259c076492669"
+   },
+   "roi_heads.mask_predictor.conv5_mask.weight": {
+    "keys_sha": "3682df27ed381dee",
+    "values_sha": "bf3bcb054f9ac0ff"
+   },
+   "roi_heads.mask_predictor.mask_fcn_logits.bias": {
+    "keys_sha": "3436e0f881a88f3b",
+    "values_sha": "3856d775cd638226"
+   },
+   "roi_heads.mask_predictor.mask_fcn_logits.weight": {
+    "keys_sha": "fcfd399fb3a6e428",
+    "values_sha": "db773dfb0ee4255f"
+   },
+   "rpn.head.bbox_pred.bias": {
+    "keys_sha": "9791010946e25816",
+    "values_sha": "f6e1c79994181ea8"
+   },
+   "rpn.head.bbox_pred.weight": {
+    "keys_sha": "1f9ad19d4b6049e0",
+    "values_sha": "1c462bd5b0732f36"
+   },
+   "rpn.head.cls_logits.bias": {
+    "keys_sha": "effeb368a6045c85",
+    "values_sha": "4974cb27cd575ff6"
+   },
+   "rpn.head.cls_logits.weight": {
+    "keys_sha": "73c34c8987453a63",
+    "values_sha": "d59ea514e40fd4b3"
+   },
+   "rpn.head.conv.0": {
+    "keys_sha": "53777a3bb9a9d2e8",
+    "values_sha": "d6c56c5078bf8e61"
+   }
+  },
+  "values_sha": "8daeac4e0d42e691"
+ },
+ "torch": "2.14.1+cu126",
+ "train": [
+  {
+   "losses": {
+    "loss_box_reg": 0.11218039691448212,
+    "loss_classifier": 1.0599441528320312,
+    "loss_mask": 1.5088876485824585,
+    "loss_objectness": 0.7103939652442932,
+    "loss_rpn_box_reg": 0.08927023410797119
+   },
+   "lrs": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "total": 3.4806761741638184
+  },
+  {
+   "losses": {
+    "loss_box_reg": 0.11218039691448212,
+    "loss_classifier": 1.0596911907196045,
+    "loss_mask": 1.5088876485824585,
+    "loss_objectness": 0.7088577151298523,
+    "loss_rpn_box_reg": 0.08927023410797119
+   },
+   "lrs": [
+    1.1865234375000001e-05,
+    1.1865234375000001e-05,
+    2.109375e-05,
+    2.109375e-05,
+    2.8125000000000003e-05,
+    2.8125000000000003e-05,
+    3.7500000000000003e-05,
+    3.7500000000000003e-05,
+    1.58203125e-05,
+    1.58203125e-05,
+    5e-05,
+    5e-05
+   ],
+   "total": 3.4788870811462402
+  },
+  {
+   "losses": {
+    "loss_box_reg": 0.12947070598602295,
+    "loss_classifier": 0.706419825553894,
+    "loss_mask": 1.0105520486831665,
+    "loss_objectness": 0.7040865421295166,
+    "loss_rpn_box_reg": 0.0821169763803482
+   },
+   "lrs": [
+    2.3730468750000002e-05,
+    2.3730468750000002e-05,
+    4.21875e-05,
+    4.21875e-05,
+    5.6250000000000005e-05,
+    5.6250000000000005e-05,
+    7.500000000000001e-05,
+    7.500000000000001e-05,
+    3.1640625e-05,
+    3.1640625e-05,
+    0.0001,
+    0.0001
+   ],
+   "total": 2.632646083831787
+  },
+  {
+   "losses": {
+    "loss_box_reg": 0.13170520961284637,
+    "loss_classifier": 0.30893149971961975,
+    "loss_mask": 1.0478228330612183,
+    "loss_objectness": 0.6862744092941284,
+    "loss_rpn_box_reg": 0.06939679384231567
+   },
+   "lrs": [
+    2.3550209178806963e-05,
+    2.3550209178806963e-05,
+    4.186703854010127e-05,
+    4.186703854010127e-05,
+    5.582271805346836e-05,
+    5.582271805346836e-05,
+    7.443029073795781e-05,
+    7.443029073795781e-05,
+    3.1400278905075946e-05,
+    3.1400278905075946e-05,
+    9.924038765061042e-05,
+    9.924038765061042e-05
+   ],
+   "total": 2.244130849838257
+  }
+ ]
+}
