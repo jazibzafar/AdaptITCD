@@ -18,6 +18,23 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-17 — Backbone checkpoints loaded with `strict=False`, missing keys only printed
+- **Symptom (latent):** A backbone checkpoint with a different key layout (another prefix, a renamed
+  module) loaded nothing, or only part of the backbone, and training went on from random init. The
+  only sign was a "Missing keys: [...]" print.
+- **Cause:** Each backbone wrapper loaded its file itself with `load_state_dict(strict=False)` after
+  stripping one hard-coded prefix (`backbone.body.` for ResNet, `backbone.backbone.` for Swin).
+- **Fix:** Named weight sources (`BackboneSpec.weight_sources` in `models/backbones/registry.py`)
+  say how each kind of file is read: its key prefix and fnmatch allow-lists for keys the file may
+  lack or have extra. `models/backbones/weights.py::load_backbone_weights` is the only loader. It
+  reads only keys under the prefix and raises on any other missing or unexpected key. Allow-lists
+  come from the real files: DeepForest R50 lacks BatchNorm `num_batches_tracked`; SatlasNet Swin
+  has the classifier `norm`/`head` that our body drops. Configs name the source
+  (`model.backbone.weights`); the file comes from `paths.backbone_weights`.
+- **Affected runs:** None. With the real DeepForest, SatlasNet and DINOv3 files, the built models
+  are bit-identical to the old loader's (checked 2026-12-17, hash over every key).
+- **Verify:** `tests/test_weights.py`; `tests/test_golden.py` (pretrained cases).
+
 ### 2026-12-15 — Dataset: masks/area/iscrowd not aligned with boxes that survive augmentation
 - **Symptom (latent):** If albumentations dropped a box, `boxes`/`labels` shrank but `masks`, `area`
   and `iscrowd` kept every instance. Mask i would then no longer belong to box i (Mask R-CNN would

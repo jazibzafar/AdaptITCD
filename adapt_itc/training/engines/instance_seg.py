@@ -10,7 +10,7 @@ from adapt_itc.training.engines.base import BaseEngine
 
 
 def to_cpu_preds(
-    outputs: list[dict], targets: list[dict], mask_threshold: float = 0.5
+    outputs: list[dict], targets: list[dict], mask_threshold: float
 ) -> tuple[list, list]:
     """Move predictions/targets to CPU; soft masks [N,1,H,W] -> binary uint8 [N,H,W] (saves GPU memory)."""
     cpu_outputs = []
@@ -29,8 +29,11 @@ def to_cpu_preds(
 
 
 class InstanceSegEngine(BaseEngine):
-    def __init__(self, model, cfg, spec):
-        super().__init__(model, cfg, spec)
+    VAL_METRICS = ("val/bbox_map_50",)
+
+    def __init__(self, model, spec, model_cfg, optim, adaptation):
+        super().__init__(model, spec, model_cfg, optim, adaptation)
+        self.mask_threshold = model_cfg.roi_heads.mask_threshold
         self.val_map_bbox = MeanAveragePrecision(iou_type="bbox")
         self.test_map_bbox = MeanAveragePrecision(iou_type="bbox")
         self.test_map_segm = MeanAveragePrecision(iou_type="segm")
@@ -39,12 +42,12 @@ class InstanceSegEngine(BaseEngine):
     def validation_step(self, batch, batch_idx):
         images, targets = batch
         outputs = self.model(images)
-        preds, gts = to_cpu_preds(outputs, targets)
+        preds, gts = to_cpu_preds(outputs, targets, self.mask_threshold)
         self.val_map_bbox.update(preds, gts)
 
     def on_validation_epoch_end(self):
         bbox = self.val_map_bbox.compute()
-        self.log("val/bbox_mAP_50", bbox["map_50"], prog_bar=True)
+        self.log("val/bbox_map_50", bbox["map_50"], prog_bar=True)
         self.val_map_bbox.reset()
         gc.collect()
         torch.cuda.empty_cache()
@@ -52,15 +55,15 @@ class InstanceSegEngine(BaseEngine):
     def test_step(self, batch, batch_idx):
         images, targets = batch
         outputs = self.model(images)
-        preds, gts = to_cpu_preds(outputs, targets)
+        preds, gts = to_cpu_preds(outputs, targets, self.mask_threshold)
         self.test_map_bbox.update(preds, gts)
         self.test_map_segm.update(preds, gts)
 
     def on_test_epoch_end(self):
         bbox = self.test_map_bbox.compute()
         segm = self.test_map_segm.compute()
-        self.log("test/bbox_mAP_50", bbox["map_50"])
-        self.log("test/mask_mAP_50", segm["map_50"])
+        self.log("test/bbox_map_50", bbox["map_50"])
+        self.log("test/segm_map_50", segm["map_50"])
         # Written to accuracy_metrics.yaml
         self.test_metrics = {
             "bbox_map_50": float(bbox["map_50"]),

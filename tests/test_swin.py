@@ -59,10 +59,11 @@ def test_lora_on_qkv_proj_changes_output_and_trains():
 
 @pytest.mark.slow
 def test_swin_backbone_layout():
+    from adapt_itc.io.config import LORA_TARGETS
     from adapt_itc.models.backbones.registry import get_backbone_spec
 
-    spec = get_backbone_spec("swin")
-    backbone = spec.builder(checkpoint_path=None)
+    spec = get_backbone_spec("swin_v2_b")
+    backbone = spec.builder(False)
     assert isinstance(backbone.body.norm, nn.Identity)
     assert isinstance(backbone.body.head, nn.Identity)
     attn = [m for m in backbone.modules() if isinstance(m, ShiftedWindowAttentionV2)]
@@ -70,7 +71,12 @@ def test_swin_backbone_layout():
     assert all(type(m) is LoRAAwareShiftedWindowAttentionV2 for m in attn)
 
     adapted = apply_lora(
-        backbone, spec.lora_targets, rank=4, alpha=8, dropout=0.0, scope_prefix="body"
+        backbone,
+        LORA_TARGETS["swin_v2_b"],
+        rank=4,
+        alpha=8,
+        dropout=0.0,
+        scope_prefix="body",
     )
     suffixes = sorted({n.split(".", 4)[-1] for n in adapted})
     assert suffixes == ["attn.proj", "attn.qkv", "mlp.0", "mlp.3"]

@@ -3,9 +3,10 @@
 Contract: ``forward(x)`` returns a dict of 4 feature maps keyed ``"0".."3"`` (strides 4, 8, 16, 32)
 and the module exposes ``out_channels`` (list of 4 ints).
 
-These are plain feature extractors: freezing and LoRA are applied afterwards by
-``adapt_itc.training.strategies`` on the assembled model. Keep the module layout (``self.body``
-etc.) stable: trained checkpoints depend on these state-dict keys.
+These are plain feature extractors: pretrained weights are loaded afterwards into ``self.body``
+(the module whose keys the checkpoint files use) by ``weights.load_backbone_weights``, and freezing
+and LoRA by ``adapt_itc.training.strategies`` on the assembled model. Keep the module layout
+(``self.body`` etc.) stable: trained checkpoints depend on these state-dict keys.
 """
 
 import torch
@@ -18,25 +19,12 @@ from torchvision.models.swin_transformer import (
 )
 
 from adapt_itc.models.backbones.dinov3_convnext import ConvNeXt
-from adapt_itc.utils.ckpt_tools import model_replace_prefix
-
-
-def _report_load(name, checkpoint_path, missing, unexpected):
-    print(f"{name} weights loaded from {checkpoint_path}")
-    print("Missing keys:", missing)
-    print("Unexpected keys:", unexpected)
 
 
 class ResNet50Backbone(nn.Module):
-    def __init__(self, checkpoint_path=None):
+    def __init__(self):
         super().__init__()
         base_model = resnet50(weights=None)
-        if checkpoint_path:
-            state_dict = torch.load(checkpoint_path, map_location="cpu")
-            state_dict = model_replace_prefix(state_dict, "", "backbone.body.")
-            missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
-            _report_load("ResNet50", checkpoint_path, missing, unexpected)
-
         # ResNet stages: layer1=1/4, layer2=1/8, layer3=1/16, layer4=1/32
         return_nodes = {"layer1": "0", "layer2": "1", "layer3": "2", "layer4": "3"}
         self.body = create_feature_extractor(base_model, return_nodes=return_nodes)
@@ -94,15 +82,9 @@ class LoRAAwareShiftedWindowAttentionV2(ShiftedWindowAttentionV2):
 
 
 class TorchvisionSwinV2Backbone(nn.Module):
-    def __init__(self, checkpoint_path=None):
+    def __init__(self):
         super().__init__()
         base_model = swin_v2_b(weights=None)
-        if checkpoint_path:
-            state_dict = torch.load(checkpoint_path, map_location="cpu")
-            state_dict = model_replace_prefix(state_dict, "", "backbone.backbone.")
-            missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
-            _report_load("SwinV2-B", checkpoint_path, missing, unexpected)
-
         # Detection uses only ``features``: drop the classifier's final norm and head so no
         # parameter goes unused (inflated counts; DDP would need find_unused_parameters).
         base_model.norm = nn.Identity()
@@ -146,7 +128,10 @@ CONVNEXT_SIZES = {
 
 
 class ConvNeXtBackbone(nn.Module):
-    def __init__(self, checkpoint_path=None, backbone_type="small"):
+    def __init__(self, backbone_type: str, init_weights: bool):
+        """``init_weights``: run ConvNeXt's own init. Pass False when pretrained weights will be
+        loaded: the init draws from the RNG and would shift the FPN/head init of seeded
+        pretrained runs (and its values would be overwritten anyway)."""
         super().__init__()
         self.backbone_type = backbone_type
         self.body_params = CONVNEXT_SIZES[backbone_type]
@@ -154,16 +139,8 @@ class ConvNeXtBackbone(nn.Module):
         self.depths = self.body_params["depths"]
         self.out_channels = self.body_params["dims"]
         self.feat_names = ["0", "1", "2", "3"]
-        if checkpoint_path:
-            state_dict = torch.load(checkpoint_path, map_location="cpu")
-            missing, unexpected = base_model.load_state_dict(state_dict, strict=False)
-            _report_load(
-                f"ConvNeXt-{backbone_type}", checkpoint_path, missing, unexpected
-            )
-        else:
-            # From scratch: ConvNeXt's own init (trunc_normal std=0.02 for conv/linear, layer-scale
-            # gammas). Only here, because it draws from the RNG and would otherwise shift the
-            # FPN/head init of seeded pretrained runs.
+        if init_weights:
+            # trunc_normal std=0.02 for conv/linear, layer-scale gammas
             base_model.init_weights()
         self.body = base_model
 

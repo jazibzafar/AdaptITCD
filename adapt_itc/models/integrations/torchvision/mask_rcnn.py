@@ -2,6 +2,10 @@
 
 This is the single place a Mask R-CNN is constructed (training and prediction both call it).
 Adaptation (freezing / LoRA) is applied afterwards by ``adapt_itc.training.strategies``.
+
+Every field of ``MaskRCNNCfg`` is passed to torchvision explicitly, so no torchvision default
+decides a setting silently (``tests/test_mask_rcnn_cfg.py`` checks each one arrives). Not
+configurable, so torchvision's defaults: ImageNet ``image_mean``/``image_std``, ``bbox_reg_weights``.
 """
 
 from torch import nn
@@ -9,17 +13,19 @@ from torchvision.models.detection import MaskRCNN
 from torchvision.models.detection.rpn import AnchorGenerator
 from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork
 
+from adapt_itc.io.config import MaskRCNNCfg
 from adapt_itc.models.backbones.registry import BackboneSpec, get_backbone_spec
+from adapt_itc.models.backbones.weights import load_backbone_weights
 
 # Parameter-name prefix of the backbone body inside the built MaskRCNN.
 BACKBONE_BODY_PREFIX = "backbone.body."
 
 
 class BackboneWithFPN(nn.Module):
-    """Backbone (dict of 4 maps keyed "0".."3") + 256-ch FPN without the extra max-pool level,
+    """Backbone (dict of 4 maps keyed "0".."3") + FPN without the extra max-pool level,
     which matches the 4 anchor sizes."""
 
-    def __init__(self, body, out_channels=256):
+    def __init__(self, body, out_channels: int):
         super().__init__()
         self.body = body
         self.fpn = FeaturePyramidNetwork(
@@ -35,37 +41,55 @@ class BackboneWithFPN(nn.Module):
 
 
 def build_mask_rcnn(
-    model_cfg, checkpoint_path: str | None = "from_cfg"
+    cfg: MaskRCNNCfg, num_classes: int, weights_file: str | None
 ) -> tuple[MaskRCNN, BackboneSpec]:
-    """Build Mask R-CNN from the ``model`` section of the config.
+    """Build Mask R-CNN from the ``model`` section.
 
-    ``checkpoint_path`` defaults to ``model_cfg.backbone.checkpoint``; pass ``None`` to skip loading
-    backbone weights (e.g. when a full trained checkpoint is loaded afterwards).
+    ``weights_file``: the backbone checkpoint for ``cfg.backbone.weights``, or None to load nothing
+    (random init, or when a trained model's weights are loaded afterwards). The backbone is built
+    as pretrained or not according to the config either way, so a rebuilt model has the same
+    module types as the trained one.
     """
-    backbone_cfg = model_cfg["backbone"]
-    spec = get_backbone_spec(backbone_cfg["name"])
-    if checkpoint_path == "from_cfg":
-        checkpoint_path = backbone_cfg.get("checkpoint")
-    body = spec.builder(
-        checkpoint_path=checkpoint_path, **(backbone_cfg.get("kwargs") or {})
-    )
-    backbone = BackboneWithFPN(body=body)
+    spec = get_backbone_spec(cfg.backbone.name)
+    if weights_file is not None and cfg.backbone.weights is None:
+        raise ValueError("weights_file given, but model.backbone.weights is null")
 
-    anchor_sizes = tuple(
-        (int(s),) for s in model_cfg.get("anchor_sizes", [32, 64, 128, 256])
-    )
-    aspect_ratios = (
-        tuple(float(a) for a in model_cfg.get("aspect_ratios", [0.5, 1.0, 2.0])),
-    ) * len(anchor_sizes)
-    anchor_generator = AnchorGenerator(sizes=anchor_sizes, aspect_ratios=aspect_ratios)
+    body = spec.builder(cfg.backbone.pretrained)
+    if weights_file is not None:
+        # Draws no random numbers, so the FPN/heads below get the same init either way.
+        load_backbone_weights(
+            body.body, weights_file, spec.weight_sources[cfg.backbone.weights]
+        )
+    backbone = BackboneWithFPN(body=body, out_channels=cfg.neck.out_channels)
 
+    rpn, roi = cfg.rpn, cfg.roi_heads
+    anchor_generator = AnchorGenerator(
+        sizes=tuple((s,) for s in rpn.anchor_sizes),
+        aspect_ratios=(tuple(rpn.aspect_ratios),) * len(rpn.anchor_sizes),
+    )
     model = MaskRCNN(
         backbone=backbone,
-        num_classes=model_cfg["num_classes"],
+        num_classes=num_classes,
+        min_size=cfg.img_size,
+        max_size=cfg.img_size,
         rpn_anchor_generator=anchor_generator,
-        min_size=model_cfg["img_size"],
-        max_size=model_cfg["img_size"],
-        box_detections_per_img=model_cfg.get("box_detections_per_img", 150),
-        box_score_thresh=model_cfg.get("box_score_thresh", 0.05),
+        rpn_pre_nms_top_n_train=rpn.pre_nms_top_n_train,
+        rpn_pre_nms_top_n_test=rpn.pre_nms_top_n_test,
+        rpn_post_nms_top_n_train=rpn.post_nms_top_n_train,
+        rpn_post_nms_top_n_test=rpn.post_nms_top_n_test,
+        rpn_nms_thresh=rpn.nms_thresh,
+        rpn_fg_iou_thresh=rpn.fg_iou_thresh,
+        rpn_bg_iou_thresh=rpn.bg_iou_thresh,
+        rpn_batch_size_per_image=rpn.batch_size_per_image,
+        rpn_positive_fraction=rpn.positive_fraction,
+        rpn_score_thresh=rpn.score_thresh,
+        box_score_thresh=roi.score_thresh,
+        box_nms_thresh=roi.nms_thresh,
+        box_detections_per_img=roi.detections_per_img,
+        box_fg_iou_thresh=roi.fg_iou_thresh,
+        box_bg_iou_thresh=roi.bg_iou_thresh,
+        box_batch_size_per_image=roi.batch_size_per_image,
+        box_positive_fraction=roi.positive_fraction,
+        # roi.mask_threshold is used by evaluation and prediction, not by the model
     )
     return model, spec

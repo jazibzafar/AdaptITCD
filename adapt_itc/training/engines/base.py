@@ -1,24 +1,35 @@
 """Task-independent Lightning engine: loss summing, optimizer and schedule.
 
-Task engines (``InstanceSegEngine``, later ``SemanticSegEngine`` ...) subclass this and add their own
-validation/test steps and metrics. The engine never builds models, datasets or writes files.
+Task engines (``InstanceSegEngine``, later ``SemanticSegEngine`` ...) subclass this, add their own
+validation/test steps and metrics, and declare the metric names they log in ``VAL_METRICS`` (the
+config loader checks ``trainer.monitor.metric`` against it). The engine never builds models or
+datasets and never writes files.
 """
 
 import lightning as L
 
-from adapt_itc.config import to_plain
+from adapt_itc.io.config import AdaptationCfg, OptimCfg
 from adapt_itc.models.backbones.registry import BackboneSpec
 from adapt_itc.training.optimizers import build_optimizer, warmup_cosine
 
 
 class BaseEngine(L.LightningModule):
-    def __init__(self, model, cfg, spec: BackboneSpec):
+    VAL_METRICS: tuple[str, ...] = ()
+
+    def __init__(
+        self,
+        model,
+        spec: BackboneSpec,
+        model_cfg,
+        optim: OptimCfg,
+        adaptation: AdaptationCfg,
+    ):
         super().__init__()
         self.model = model
-        self.cfg = cfg
         self.spec = spec
-        # Recorded in checkpoints and TensorBoard; plain dicts only (DotDict is not YAML-safe).
-        self.save_hyperparameters(to_plain(cfg))
+        self.model_cfg = model_cfg  # for task-specific evaluation settings
+        self.optim = optim
+        self.adaptation = adaptation
 
     def forward(self, images, targets=None):
         return self.model(images, targets)
@@ -39,11 +50,11 @@ class BaseEngine(L.LightningModule):
         return loss
 
     def configure_optimizers(self):
-        optimizer = build_optimizer(self.model, self.cfg, self.spec)
+        optimizer = build_optimizer(self.model, self.optim, self.adaptation, self.spec)
         scheduler = warmup_cosine(
             optimizer,
             total_steps=self.trainer.estimated_stepping_batches,
-            warmup_frac=float(self.cfg.optim.get("warmup_frac", 0.1)),
+            warmup_frac=self.optim.warmup_frac,
         )
         return {
             "optimizer": optimizer,

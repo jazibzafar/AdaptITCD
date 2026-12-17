@@ -1,9 +1,9 @@
 import csv
 import shutil
 
-import numpy as np
-import torch
 import yaml
+
+from adapt_itc.io.yaml import to_yaml_safe
 
 
 def yaml_to_dict_parser(file):
@@ -20,26 +20,7 @@ def write_dict_to_yaml(yaml_file, dict_in, default_flow_style=False):
         )
 
 
-_YAML_SCALARS = (str, int, float, bool, type(None))
-
-
-def make_yaml_safe(data):
-    """
-    Recursively converts Tensors, NumPy arrays/scalars and tuples into plain Python types that
-    ``yaml.safe_dump`` accepts. Anything else that isn't a YAML scalar becomes its ``str()``.
-    """
-    if isinstance(data, dict):
-        return {make_yaml_safe(k): make_yaml_safe(v) for k, v in data.items()}
-    if isinstance(data, (list, tuple, set)):
-        return [make_yaml_safe(v) for v in data]
-    if isinstance(data, (torch.Tensor, np.ndarray)):
-        # If it's a single value, convert to scalar; otherwise convert to a list
-        return make_yaml_safe(data.tolist() if data.ndim > 0 else data.item())
-    if isinstance(data, np.generic):  # numpy ints, floats, bools
-        return data.item()
-    if isinstance(data, _YAML_SCALARS):
-        return data
-    return str(data)
+make_yaml_safe = to_yaml_safe  # moved to adapt_itc.io.yaml; this module goes in step 2
 
 
 def write_dict_to_csv(file_to_write, dict_to_write):

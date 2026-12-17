@@ -1,6 +1,20 @@
 # IO / config redesign
 
-Status: **proposed** (2026-12-17, revised after review). Nothing here is implemented yet.
+Status: **in progress** on branch `redesign-io`.
+- Step 0 (golden test): done.
+- Step 1 (config + components): done. Interim until step 2: `scripts/train.py` still uses
+  `utils/run.py` (run dir, `config.yaml`, `metadata.yaml`) and Lightning checkpoints, and writes
+  `efficiency_metrics.yaml`/`accuracy_metrics.yaml`; `predict.py` loads `best.ckpt`/`last.ckpt`
+  with the run's `config.yaml`; `utils/io.py` and `utils/ckpt_tools.py` still exist.
+- Deviations from the text below, decided while implementing step 1:
+  - `RPNCfg` also has `score_thresh: 0.0` (torchvision's `rpn_score_thresh`), so every MaskRCNN
+    setting is explicit.
+  - The task is a `TASK` class attribute of each arch config (`MaskRCNNCfg.TASK`), so
+    `cfg.task` needs no torch import; `models/archs.py` maps arch -> builder only.
+  - `build_config(data, paths)` builds a Config from plain dicts the way the loaders do (used by
+    tests and notebooks).
+  - Backbone builders take `pretrained: bool` (ConvNeXt skips its own init when weights will be
+    loaded); `load_backbone_weights` loads into the wrapper's `.body`.
 
 ## Goals
 

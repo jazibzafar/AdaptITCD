@@ -4,7 +4,9 @@ import pytest
 import torch
 from conftest import ARCHS, make_cfg
 
-from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
+from adapt_itc.datasets.constants import NUM_CLASSES
+from adapt_itc.io.config import LORA_TARGETS
+from adapt_itc.models.archs import ARCHS as ARCH_BUILDERS
 from adapt_itc.training.optimizers import build_param_groups
 from adapt_itc.training.strategies import apply_adaptation
 from adapt_itc.training.strategies.lora import scoped_target_regex
@@ -16,7 +18,7 @@ BODY = "backbone.body."
 def build(arch, method, pretrained=False):
     """``pretrained`` only toggles the BN rule; no weights are loaded."""
     cfg = make_cfg(arch, method)
-    model, spec = build_mask_rcnn(cfg.model)
+    model, spec = ARCH_BUILDERS[cfg.model.arch](cfg.model, NUM_CLASSES, None)
     summary = apply_adaptation(
         model, cfg.adaptation, spec, pretrained_backbone=pretrained
     )
@@ -45,10 +47,10 @@ def test_frozen_body_only(arch):
 
 @pytest.mark.parametrize("arch", archs())
 def test_lora_scope_and_trainability(arch):
-    model, spec, _, summary = build(arch, "lora")
+    model, _, _, summary = build(arch, "lora")
     adapted = summary["lora"]["adapted_modules"]
     assert adapted and all(m.startswith(BODY) for m in adapted)
-    assert all(any(m.endswith("." + t) for t in spec.lora_targets) for m in adapted)
+    assert all(any(m.endswith("." + t) for t in LORA_TARGETS[arch]) for m in adapted)
     for name, p in model.named_parameters():
         if name.startswith(BODY):
             assert p.requires_grad == ("lora_" in name), name
@@ -85,7 +87,7 @@ def test_lora_adapter_state_roundtrip():
 @pytest.mark.parametrize("arch", archs())
 def test_llrd_groups(arch):
     model, spec, cfg, _ = build(arch, "full")
-    groups, table = build_param_groups(model, cfg, spec)
+    groups, table = build_param_groups(model, cfg.optim, cfg.adaptation, spec)
     assert {id(p) for g in groups for p in g["params"]} == {
         id(p) for p in model.parameters()
     }
@@ -97,7 +99,7 @@ def test_llrd_groups(arch):
     # deepest stage of the body is never decayed more than the stem
     stem_lrs = [lr for n, (lr, _) in table.items() if n.startswith(BODY)]
     assert min(stem_lrs) == pytest.approx(
-        base * cfg.adaptation.layer_decay ** (spec.num_layers - 1)
+        base * cfg.adaptation.layer_decay ** (cfg.adaptation.llrd_num_layers - 1)
     )
 
 
@@ -108,7 +110,7 @@ def _expected_layer_id(arch, name):
         if parts[1] in ("conv1", "bn1"):
             return 0
         return int(parts[1][len("layer") :])
-    if arch == "convnext":
+    if arch == "convnext_small":
         if parts[1] == "downsample_layers":
             k = int(parts[2])
             return 0 if k == 0 else k + 1  # with the stage it feeds
@@ -116,7 +118,7 @@ def _expected_layer_id(arch, name):
             return int(parts[2]) + 1
         if parts[1] in ("norm", "norms"):
             return 4  # final norm == norms.3, on the stage-3 output
-    if arch == "swin" and parts[1] == "features":
+    if arch == "swin_v2_b" and parts[1] == "features":
         return (int(parts[2]) + 1) // 2  # 0->0, 1,2->1, 3,4->2, 5,6->3, 7->4
     return None  # unmapped: should not exist
 
@@ -127,11 +129,10 @@ def test_llrd_layer_ids(arch):
     from adapt_itc.models.backbones.registry import get_backbone_spec
 
     spec = get_backbone_spec(arch)
-    body = spec.builder(checkpoint_path=None)
-    top = spec.num_layers - 1
+    body = spec.builder(False)
     for name, _ in body.named_parameters():
-        expected = _expected_layer_id(arch, name)
-        assert spec.layer_id_fn(name) == (top if expected is None else expected), name
+        assert spec.layer_id_fn(name) == _expected_layer_id(arch, name), name
+        assert spec.layer_id_fn(name) < spec.num_body_layers, name
     assert all(
         _expected_layer_id(arch, n) is not None for n, _ in body.named_parameters()
     )
@@ -140,7 +141,7 @@ def test_llrd_layer_ids(arch):
 @pytest.mark.parametrize("method", ["frozen", "lora"])
 def test_simple_groups_only_trainable(method):
     model, spec, cfg, _ = build("resnet50", method)
-    groups, table = build_param_groups(model, cfg, spec)
+    groups, table = build_param_groups(model, cfg.optim, cfg.adaptation, spec)
     trainable = {n for n, p in model.named_parameters() if p.requires_grad}
     assert set(table) == trainable
     assert {g["weight_decay"] for g in groups} == {cfg.optim.weight_decay, 0.0}
@@ -196,18 +197,6 @@ def test_full_from_scratch_keeps_trainable_batchnorm():
     )
 
 
-def test_is_pretrained_backbone():
-    from adapt_itc.training.strategies import is_pretrained_backbone
-
-    cfg = make_cfg("resnet50", "full")
-    assert not is_pretrained_backbone(cfg.model)
-    cfg.model.backbone.checkpoint = "/some/weights.pth"
-    assert is_pretrained_backbone(cfg.model)
-    cfg.model.backbone.checkpoint = None
-    cfg.model.backbone.pretrained = True
-    assert is_pretrained_backbone(cfg.model)
-
-
 def test_freeze_batchnorm_preserves_outputs():
     """Eval-mode outputs are unchanged after converting BatchNorm to FrozenBatchNorm2d."""
     from adapt_itc.training.strategies.freezing import freeze_batchnorm
@@ -228,3 +217,18 @@ def test_freeze_batchnorm_preserves_outputs():
         out = body(x)
     for k in ref:
         torch.testing.assert_close(out[k], ref[k], rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("num_layers", [6, 8])
+def test_llrd_num_layers_scales_the_whole_body(num_layers):
+    """Deeper LLRD adds no steps inside the body: it lowers every body LR by a constant factor."""
+    model, spec, _, _ = build("resnet50", "full")
+    cfg = make_cfg("resnet50", "full", adaptation={"llrd_num_layers": num_layers})
+    _, table = build_param_groups(model, cfg.optim, cfg.adaptation, spec)
+    lr, decay = cfg.optim.lr, cfg.adaptation.layer_decay
+    stem = table["backbone.body.body.conv1.weight"][0]
+    stage4 = table["backbone.body.body.layer4.0.conv1.weight"][0]
+    head = table["roi_heads.box_predictor.cls_score.weight"][0]
+    assert head == pytest.approx(lr)
+    assert stage4 == pytest.approx(lr * decay ** (num_layers - 1 - 4))
+    assert stem == pytest.approx(lr * decay ** (num_layers - 1))

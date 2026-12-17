@@ -1,12 +1,6 @@
 from torch import nn
 
 
-class DotDict(dict):
-    __getattr__ = dict.get
-    __setattr__ = dict.__setitem__
-    __delattr__ = dict.__delitem__
-
-
 def collate_fn(batch):
     return tuple(zip(*batch))
 

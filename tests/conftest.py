@@ -9,47 +9,53 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from adapt_itc.config import to_dotdict
+from adapt_itc.io.config import Config, build_config
 
-ARCHS = ["resnet50", "swin", "convnext"]
+ARCHS = ["resnet50", "swin_v2_b", "convnext_small"]
 METHODS = ["full", "frozen", "lora"]
 TEST_IMG_SIZE = 256
 
+# A weight source per backbone, for tests that load (fake) pretrained weights.
+WEIGHT_SOURCES = {
+    "resnet50": "deepforest",
+    "swin_v2_b": "satlas_aerial",
+    "convnext_small": "dinov3_lvd1689m",
+}
+
 
 def make_cfg(
-    arch="resnet50", method="full", img_size=TEST_IMG_SIZE, num_classes=3, lora_rank=16
-):
-    """Minimal resolved config with the experiment defaults (without data/paths)."""
-    return to_dotdict(
-        {
-            "task": "instance_seg",
-            "model": {
-                "num_classes": num_classes,
-                "img_size": img_size,
-                "box_detections_per_img": 150,
-                "box_score_thresh": 0.05,
-                "anchor_sizes": [32, 64, 128, 256],
-                "aspect_ratios": [0.5, 1.0, 2.0],
-                "backbone": {
-                    "name": arch,
-                    "pretrained": False,
-                    "checkpoint": None,
-                    "kwargs": {},
-                },
-            },
-            "adaptation": {
-                "method": method,
-                "layer_decay": 0.75,
-                "lora": {
-                    "rank": lora_rank,
-                    "alpha": 32,
-                    "dropout": 0.05,
-                    "target_modules": None,
-                },
-            },
-            "optim": {"lr": 1e-4, "weight_decay": 0.05, "warmup_frac": 0.1},
-        }
-    )
+    arch="resnet50",
+    method="full",
+    img_size=TEST_IMG_SIZE,
+    lora_rank=16,
+    weights_file: str | None = None,
+    output_root="/nonexistent/output",
+    **sections,
+) -> Config:
+    """A validated Config with the schema defaults, built as the loader builds it.
+
+    ``weights_file`` makes the backbone pretrained (with the arch's weight source pointing at it).
+    Extra keyword arguments are merged into top-level sections, e.g. ``optim={"lr": 1e-3}``.
+    """
+    weights = WEIGHT_SOURCES[arch] if weights_file is not None else None
+    data = {
+        "experiment": {"seed_tag": "s1"},
+        "data": {"train_folds": [0, 1, 2, 3]},
+        "model": {
+            "arch": "maskrcnn",
+            "img_size": img_size,
+            "backbone": {"name": arch, "weights": weights},
+        },
+        "adaptation": {"method": method, "lora": {"rank": lora_rank}},
+    }
+    for section, values in sections.items():
+        data.setdefault(section, {}).update(values)
+    paths = {
+        "output_root": output_root,
+        "data_root": "/nonexistent/data",
+        "backbone_weights": {arch: {weights: weights_file}} if weights else {},
+    }
+    return build_config(data, paths)
 
 
 def synthetic_batch(n_images=2, size=TEST_IMG_SIZE, n_objects=4, num_classes=3, seed=0):

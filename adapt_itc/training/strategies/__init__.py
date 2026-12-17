@@ -15,6 +15,7 @@ from typing import Any
 
 from torch import nn
 
+from adapt_itc.io.config import AdaptationCfg
 from adapt_itc.models.backbones.registry import BackboneSpec
 from adapt_itc.training.strategies.freezing import (
     freeze,
@@ -30,14 +31,9 @@ def _get_module(model: nn.Module, dotted: str) -> nn.Module:
     return model.get_submodule(dotted.rstrip("."))
 
 
-def is_pretrained_backbone(model_cfg) -> bool:
-    backbone = model_cfg["backbone"]
-    return bool(backbone.get("pretrained") or backbone.get("checkpoint"))
-
-
 def apply_adaptation(
     model: nn.Module,
-    adaptation_cfg,
+    adaptation: AdaptationCfg,
     spec: BackboneSpec,
     *,
     pretrained_backbone: bool,
@@ -45,10 +41,10 @@ def apply_adaptation(
 ) -> dict[str, Any]:
     """Set trainability (and inject LoRA) in place. Returns a summary for the run metadata.
 
-    ``pretrained_backbone`` comes from the config (``is_pretrained_backbone``), not from whether
-    weights were loaded, so prediction rebuilds the same module types as training.
+    ``pretrained_backbone`` is ``model.backbone.pretrained`` from the config, not whether weights
+    were loaded, so prediction rebuilds the same module types as training.
     """
-    method = adaptation_cfg["method"]
+    method = adaptation.method
     body = _get_module(model, body_prefix)
     summary: dict[str, Any] = {"method": method}
 
@@ -58,14 +54,13 @@ def apply_adaptation(
         unfreeze(model)
         freeze(body)
     elif method == "lora":
-        lora_cfg = adaptation_cfg.get("lora") or {}
-        targets = lora_cfg.get("target_modules") or list(spec.lora_targets)
+        lora = adaptation.lora
         adapted = apply_lora(
             model,
-            target_modules=targets,
-            rank=lora_cfg.get("rank", 16),
-            alpha=lora_cfg.get("alpha", 32),
-            dropout=lora_cfg.get("dropout", 0.05),
+            target_modules=lora.target_modules,
+            rank=lora.rank,
+            alpha=lora.alpha,
+            dropout=lora.dropout,
             scope_prefix=body_prefix,
         )
         # PEFT froze everything except adapters: re-enable everything outside the body,
@@ -74,10 +69,10 @@ def apply_adaptation(
         for name, p in body.named_parameters():
             p.requires_grad = is_lora_param(name)
         summary["lora"] = {
-            "target_modules": list(targets),
-            "rank": lora_cfg.get("rank", 16),
-            "alpha": lora_cfg.get("alpha", 32),
-            "dropout": lora_cfg.get("dropout", 0.05),
+            "target_modules": list(lora.target_modules),
+            "rank": lora.rank,
+            "alpha": lora.alpha,
+            "dropout": lora.dropout,
             "adapted_modules": adapted,
             "num_adapted_modules": len(adapted),
         }
@@ -100,7 +95,6 @@ __all__ = [
     "count_parameters",
     "freeze",
     "freeze_batchnorm",
-    "is_pretrained_backbone",
     "set_requires_grad",
     "unfreeze",
 ]

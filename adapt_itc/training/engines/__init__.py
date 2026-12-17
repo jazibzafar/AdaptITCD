@@ -1,16 +1,9 @@
 from adapt_itc.training.engines.base import BaseEngine
 from adapt_itc.training.engines.instance_seg import InstanceSegEngine
 
-# config key `task` -> engine class
+# task (from the architecture's config class) -> engine class
 ENGINES = {
     "instance_seg": InstanceSegEngine,
 }
 
-
-def get_engine_cls(task: str):
-    if task not in ENGINES:
-        raise KeyError(f"No engine for task {task!r}; available: {list(ENGINES)}")
-    return ENGINES[task]
-
-
-__all__ = ["ENGINES", "BaseEngine", "InstanceSegEngine", "get_engine_cls"]
+__all__ = ["ENGINES", "BaseEngine", "InstanceSegEngine"]

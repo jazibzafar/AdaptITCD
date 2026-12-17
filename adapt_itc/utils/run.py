@@ -1,4 +1,5 @@
-"""Run directory and metadata bookkeeping."""
+"""Run directory and metadata bookkeeping. (Replaced by ``adapt_itc.io.rundir`` in step 2 of
+docs/io_config_redesign.md.)"""
 
 import datetime
 import os
@@ -7,8 +8,8 @@ import subprocess
 from importlib import metadata as importlib_metadata
 from typing import Any
 
-from adapt_itc.config import save_config, to_plain
-from adapt_itc.utils.io import make_yaml_safe, write_dict_to_yaml
+from adapt_itc.io.config import Config, to_dict
+from adapt_itc.io.yaml import dump_yaml
 
 CONFIG_FILENAME = "config.yaml"
 METADATA_FILENAME = "metadata.yaml"
@@ -27,14 +28,16 @@ BEST_CKPT_NAME = "best"  # -> best.ckpt
 LAST_CKPT_NAME = "last"  # -> last.ckpt (Lightning's save_last name)
 
 
-def make_run_dir(cfg) -> str:
-    """Create a new run dir: ``output_root/<experiment.name>``, or ``<name>_v2``, ``_v3``, ... if taken.
+def make_run_dir(cfg: Config) -> str:
+    """Create a new run dir: ``output_root/[group/]<name>``, or ``<name>_v2``, ``_v3``, ... if taken.
 
     One run per directory: an existing directory (even an empty one) is never reused, so checkpoints,
     config and metrics in a directory always come from the same run. ``os.makedirs`` without
     ``exist_ok`` claims the name atomically, so concurrent jobs can't share a directory.
     """
-    base = os.path.join(cfg.paths.output_root, cfg.experiment.name)
+    parent = os.path.join(cfg.paths.output_root, cfg.experiment.group or "")
+    os.makedirs(parent, exist_ok=True)
+    base = os.path.join(parent, cfg.name)
     candidate, version = base, 1
     while True:
         try:
@@ -74,23 +77,32 @@ def package_versions() -> dict[str, str | None]:
     return out
 
 
-def write_run_metadata(run_dir: str, cfg, adaptation_summary: dict[str, Any]) -> None:
-    """Write the resolved ``config.yaml`` and ``metadata.yaml`` (what a loader needs to rebuild the model)."""
-    save_config(cfg, os.path.join(run_dir, CONFIG_FILENAME))
+def write_run_metadata(
+    run_dir: str, cfg: Config, adaptation_summary: dict[str, Any]
+) -> None:
+    """Write the resolved ``config.yaml`` (no paths) and ``metadata.yaml`` (incl. the paths used)."""
+    dump_yaml(to_dict(cfg), os.path.join(run_dir, CONFIG_FILENAME))
     meta = {
         "created": datetime.datetime.now().isoformat(timespec="seconds"),
         "run_dir": os.path.abspath(run_dir),
         "host": platform.node(),
-        "node": cfg.experiment.get("node"),
         "git": git_info(),
         "python": platform.python_version(),
         "packages": package_versions(),
-        "task": cfg.task,
-        "backbone": {
-            "name": cfg.model.backbone.name,
-            "pretrained": bool(cfg.model.backbone.get("pretrained")),
-            "checkpoint": cfg.model.backbone.get("checkpoint"),
+        "paths": _plain_paths(cfg),
+        "weights": {
+            "source": cfg.model.backbone.weights,
+            "file": cfg.weights_file,
         },
-        "adaptation": to_plain(adaptation_summary),
+        "adaptation": adaptation_summary,
     }
-    write_dict_to_yaml(os.path.join(run_dir, METADATA_FILENAME), make_yaml_safe(meta))
+    dump_yaml(meta, os.path.join(run_dir, METADATA_FILENAME))
+
+
+def _plain_paths(cfg: Config) -> dict:
+    p = cfg.paths
+    return {
+        "output_root": p.output_root,
+        "data_root": p.data_root,
+        "backbone_weights": {k: dict(v) for k, v in p.backbone_weights.items()},
+    }

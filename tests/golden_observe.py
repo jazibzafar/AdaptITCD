@@ -76,12 +76,24 @@ def write_fake_checkpoint(arch: str, path: str) -> str:
 # --------------------------------------------------------------------------- API-dependent part
 
 
+# Golden files and fake checkpoints are keyed by the pre-redesign backbone names.
+GOLDEN_ARCHS = ["resnet50", "swin", "convnext"]
+GOLDEN_METHODS = ["full", "frozen", "lora"]
+REGISTRY_NAME = {
+    "resnet50": "resnet50",
+    "swin": "swin_v2_b",
+    "convnext": "convnext_small",
+}
+
+
 def build(arch: str, method: str, checkpoint: str | None):
     """Build model + adaptation + param groups + optimizer + scheduler with the current API.
 
-    Returns ``(model, groups, optimizer, scheduler)``; ``groups`` are the non-empty param groups.
+    ``arch`` is a golden (pre-redesign) name. Returns ``(model, groups, optimizer, scheduler)``;
+    ``groups`` are the non-empty param groups.
     """
-    from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
+    from adapt_itc.datasets.constants import NUM_CLASSES
+    from adapt_itc.models.archs import ARCHS
     from adapt_itc.training.optimizers import (
         build_optimizer,
         build_param_groups,
@@ -89,17 +101,14 @@ def build(arch: str, method: str, checkpoint: str | None):
     )
     from adapt_itc.training.strategies import apply_adaptation
 
-    cfg = make_cfg(arch, method)
-    if checkpoint is not None:
-        cfg.model.backbone.pretrained = True
-        cfg.model.backbone.checkpoint = checkpoint
-    model, spec = build_mask_rcnn(cfg.model)
+    cfg = make_cfg(REGISTRY_NAME[arch], method, weights_file=checkpoint)
+    model, spec = ARCHS[cfg.model.arch](cfg.model, NUM_CLASSES, cfg.weights_file)
     apply_adaptation(
-        model, cfg.adaptation, spec, pretrained_backbone=checkpoint is not None
+        model, cfg.adaptation, spec, pretrained_backbone=cfg.model.backbone.pretrained
     )
-    groups, _ = build_param_groups(model, cfg, spec)
+    groups, _ = build_param_groups(model, cfg.optim, cfg.adaptation, spec)
     groups = [g for g in groups if g["params"]]
-    optimizer = build_optimizer(model, cfg, spec, verbose=False)
+    optimizer = build_optimizer(model, cfg.optim, cfg.adaptation, spec, verbose=False)
     scheduler = warmup_cosine(
         optimizer, total_steps=TOTAL_STEPS, warmup_frac=cfg.optim.warmup_frac
     )

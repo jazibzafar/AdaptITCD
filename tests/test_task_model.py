@@ -4,7 +4,8 @@ import pytest
 import torch
 from conftest import ARCHS, METHODS, make_cfg, synthetic_batch
 
-from adapt_itc.models.integrations.torchvision.mask_rcnn import build_mask_rcnn
+from adapt_itc.datasets.constants import NUM_CLASSES
+from adapt_itc.models.archs import ARCHS as ARCH_BUILDERS
 from adapt_itc.training.strategies import apply_adaptation
 
 CASES = [
@@ -17,7 +18,7 @@ CASES = [
 @pytest.mark.parametrize("arch,method", CASES)
 def test_train_and_eval_forward(arch, method):
     cfg = make_cfg(arch, method)
-    model, spec = build_mask_rcnn(cfg.model)
+    model, spec = ARCH_BUILDERS[cfg.model.arch](cfg.model, NUM_CLASSES, None)
     apply_adaptation(model, cfg.adaptation, spec, pretrained_backbone=False)
     images, targets = synthetic_batch()
 

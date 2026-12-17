@@ -1,13 +1,13 @@
-# Machine-specific locations. Copy and edit this file per machine; experiment configs never repeat these.
-paths:
-  output_root: /mnt/cluster/data_hdd/jazibmodels/Fine_Tuning_Strategies/
-  backbone_checkpoints:
-    resnet50: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/DeepForest_R50.pt
-    swin: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth
-    convnext: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth
+# Machine-specific locations: passed with --paths, never saved with a run's config.
+# Copy and edit this file per machine; experiment configs never contain paths.
+output_root: /mnt/cluster/data_hdd/jazibmodels/Fine_Tuning_Strategies/
+data_root: /mnt/cluster/data_hdd/jazibsdata/oam-tcd-coco-style-1024/   # alt: /data_local_ssd/oam-tcd/
 
-data:
-  root: /mnt/cluster/data_hdd/jazibsdata/oam-tcd-coco-style-1024/   # alt: /data_local_ssd/oam-tcd/
-
-predict:
-  candidate_image: /mnt/cluster/data_hdd/jazibsdata/oam-tcd-coco-style-1024/candidate_img/tile_93_1024_0.tif
+# backbone -> weight source (see BackboneSpec.weight_sources) -> file on this machine
+backbone_weights:
+  resnet50:
+    deepforest: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/DeepForest_R50.pt
+  swin_v2_b:
+    satlas_aerial: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/satlasnet_aerial_swin_v2_b_single_image.pth
+  convnext_small:
+    dinov3_lvd1689m: /mnt/cluster/data_hdd/jazibmodels/RSFMCheckpoints/dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth

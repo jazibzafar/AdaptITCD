@@ -1,90 +1,371 @@
+"""Config schema and loading (adapt_itc/io/config.py)."""
+
+import dataclasses
 import os
 
 import pytest
 import yaml
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, make_cfg
 
-from adapt_itc.config import (
-    apply_override,
-    deep_merge,
+from adapt_itc.io.config import (
+    ARCH_CONFIGS,
+    LORA_TARGETS,
+    SEEDS,
+    Config,
+    ConfigError,
+    config_from_dict,
+    from_dict,
     load_config,
-    save_config,
-    to_dotdict,
+    load_sweep,
+    to_dict,
 )
-from adapt_itc.utils.misc import DotDict
 
-CONFIGS = [
-    os.path.join(REPO_ROOT, "configs/paths/local.yaml"),
-    os.path.join(REPO_ROOT, "configs/experiments/maskrcnn_oamtcd.yaml"),
-]
+PATHS_FILE = os.path.join(REPO_ROOT, "configs/paths/local.yaml")
+EXPERIMENT = os.path.join(REPO_ROOT, "configs/experiments/maskrcnn_oamtcd.yaml")
 
-
-def test_experiment_defaults():
-    cfg = load_config(CONFIGS)
-    assert cfg.experiment.name == "s1_resnet50_full_full"
-    assert cfg.experiment.seed == 1234
-    assert cfg.data.splits[cfg.data.split] == {"train": [0, 1, 2, 3], "val": [4]}
-    assert cfg.optim.lr == pytest.approx(1e-4)
-    assert cfg.adaptation.method == "full"
-    assert cfg.adaptation.layer_decay == 0.75
-    assert cfg.data.batch_size == 2
-    assert cfg.trainer.max_epochs == 50
-    assert cfg.model.backbone.checkpoint.endswith("DeepForest_R50.pt")  # pretrained
+MINIMAL = {
+    "experiment": {"seed_tag": "s1"},
+    "model": {"arch": "maskrcnn", "backbone": {"name": "resnet50", "weights": None}},
+    "adaptation": {"method": "full"},
+    "data": {"train_folds": [0, 1, 2, 3]},
+}
+PATHS = {"output_root": "/out", "data_root": "/data", "backbone_weights": {}}
 
 
-def test_nested_dotdict_and_overrides():
-    cfg = load_config(
-        CONFIGS,
-        [
-            "optim.lr=1e-3",
-            "data.split=quarter",
-            "adaptation.method=lora",
-            "experiment.seed_tag=s2",
-            "model.backbone.pretrained=true",
-            "model.backbone.name=convnext",
-        ],
+def write(tmp_path, name, data) -> str:
+    path = tmp_path / name
+    path.write_text(yaml.safe_dump(data, sort_keys=False))  # grid order matters
+    return str(path)
+
+
+def load(tmp_path, data, paths=PATHS):
+    return load_config(
+        write(tmp_path, "paths.yaml", paths), write(tmp_path, "c.yaml", data)
     )
-    assert isinstance(cfg.model.backbone, DotDict)
-    assert isinstance(cfg.optim.lr, float) and cfg.optim.lr == pytest.approx(1e-3)
-    assert cfg.experiment.seed == 4319
-    assert cfg.experiment.name == "s2_convnext_lora_quarter"
-    assert cfg.model.backbone.checkpoint.endswith(
+
+
+def errors_of(tmp_path, data) -> str:
+    with pytest.raises(ConfigError) as e:
+        load(tmp_path, data)
+    return str(e.value)
+
+
+def merged(*updates):
+    out = {k: dict(v) for k, v in MINIMAL.items()}
+    for u in updates:
+        for section, values in u.items():
+            out.setdefault(section, {})
+            out[section] = {**out[section], **values}
+    return out
+
+
+# ------------------------------------------------------------------ repo configs
+
+
+def test_repo_experiment_loads():
+    cfg = load_config(PATHS_FILE, EXPERIMENT)
+    assert cfg.name == "s1_convnext_small.dinov3_lvd1689m_lora_f0123"
+    assert cfg.task == "instance_seg"
+    assert cfg.experiment.seed == SEEDS["s1"]
+    assert cfg.adaptation.lora.target_modules == LORA_TARGETS["convnext_small"]
+    assert cfg.weights_file.endswith(
         "dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth"
     )
 
 
-def test_override_types():
-    d = {}
-    apply_override(d, "a.b=[0, 1]")
-    apply_override(d, "a.c=true")
-    apply_override(d, "a.d=null")
-    apply_override(d, "a.e=s1")
-    apply_override(d, "a.f=5e-5")
-    assert d == {"a": {"b": [0, 1], "c": True, "d": None, "e": "s1", "f": 5e-5}}
-    with pytest.raises(ValueError):
-        apply_override(d, "no_equals_sign")
+def test_repo_smoke_config_loads():
+    cfg = load_config(PATHS_FILE, os.path.join(REPO_ROOT, "configs/debug/smoke.yaml"))
+    assert cfg.trainer.fast_dev_run and cfg.experiment.group == "debug"
 
 
-def test_validation_errors():
-    with pytest.raises(ValueError):
-        load_config(CONFIGS, ["adaptation.method=bogus"])
-    with pytest.raises(ValueError):
-        load_config(CONFIGS, ["data.split=tenth"])
-    with pytest.raises(KeyError):
-        load_config(CONFIGS, ["model.num_classes=null"])
+# ------------------------------------------------------------------ defaults and types
 
 
-def test_deep_merge_does_not_mutate():
-    a = {"x": {"y": 1, "z": 2}}
-    b = {"x": {"y": 3}}
-    assert deep_merge(a, b) == {"x": {"y": 3, "z": 2}}
-    assert a == {"x": {"y": 1, "z": 2}}
+def test_defaults_come_from_the_schema(tmp_path):
+    cfg = load(tmp_path, MINIMAL)
+    assert cfg.optim.lr == 1e-4 and cfg.trainer.max_epochs == 50
+    assert cfg.model.roi_heads.detections_per_img == 150
+    assert cfg.model.roi_heads.mask_threshold == 0.5
+    assert cfg.adaptation.llrd_num_layers == 6
+    assert cfg.data.val_folds == (4,)
+    assert cfg.trainer.monitor.metric == "val/bbox_map_50"
 
 
-def test_save_roundtrip_is_safe_yaml(tmp_path):
-    cfg = load_config(CONFIGS)
-    p = tmp_path / "config.yaml"
-    save_config(cfg, str(p))
-    text = p.read_text()
+def test_config_is_frozen(tmp_path):
+    cfg = load(tmp_path, MINIMAL)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cfg.optim.lr = 1.0
+    with pytest.raises(TypeError):
+        cfg.paths.backbone_weights["x"] = {}  # mappings are read-only too
+    assert isinstance(cfg.data.train_folds, tuple)
+
+
+def test_no_get_on_config(tmp_path):
+    """Library code can't add defaults with .get(): config objects don't have it."""
+    cfg = load(tmp_path, MINIMAL)
+    assert not hasattr(cfg.optim, "get")
+
+
+def test_unknown_keys_are_errors_with_hints(tmp_path):
+    msg = errors_of(
+        tmp_path, merged({"optim": {"lrr": 1e-3}}, {"trainer": {"max_epoch": 3}})
+    )
+    assert "optim.lrr: unknown key (did you mean 'lr'?)" in msg
+    assert "trainer.max_epoch: unknown key (did you mean 'max_epochs'?)" in msg
+
+
+def test_type_checks_and_coercion(tmp_path):
+    cfg = load(tmp_path, merged({"optim": {"lr": "1e-3", "weight_decay": 0}}))
+    assert cfg.optim.lr == 1e-3 and isinstance(cfg.optim.weight_decay, float)
+    msg = errors_of(
+        tmp_path,
+        merged({"trainer": {"max_epochs": "ten", "fast_dev_run": 1, "precision": 32}}),
+    )
+    assert "trainer.max_epochs: expected an integer" in msg
+    assert "trainer.fast_dev_run: expected true/false" in msg  # no int -> bool
+    assert "trainer.precision: expected a string" in msg
+
+
+def test_literal_values(tmp_path):
+    msg = errors_of(tmp_path, merged({"adaptation": {"method": "bogus"}}))
+    assert "adaptation.method: 'bogus' is not one of ['full', 'frozen', 'lora']" in msg
+
+
+def test_required_fields(tmp_path):
+    data = merged()
+    del data["data"]["train_folds"]
+    data["model"]["backbone"] = {
+        "name": "resnet50"
+    }  # weights must be stated, even if null
+    msg = errors_of(tmp_path, data)
+    assert "data.train_folds: required" in msg
+    assert "model.backbone.weights: required" in msg
+
+
+def test_all_errors_reported_at_once(tmp_path):
+    msg = errors_of(
+        tmp_path, merged({"optim": {"lrr": 1}, "data": {"batch_size": "x"}})
+    )
+    assert "optim.lrr" in msg and "data.batch_size" in msg
+
+
+# ------------------------------------------------------------------ derived values
+
+
+def test_name_seed_and_task(tmp_path):
+    cfg = load(
+        tmp_path,
+        merged({"experiment": {"seed_tag": "s2"}, "data": {"train_folds": [1]}}),
+    )
+    assert cfg.name == "s2_resnet50.scratch_full_f1"
+    assert cfg.experiment.seed == SEEDS["s2"]
+    assert cfg.task == "instance_seg"
+    assert cfg.weights_file is None
+
+
+def test_lora_targets_follow_the_backbone_unless_set(tmp_path):
+    cfg = load(tmp_path, MINIMAL)
+    assert cfg.adaptation.lora.target_modules == LORA_TARGETS["resnet50"]
+    own = merged(
+        {"adaptation": {"method": "lora", "lora": {"target_modules": ["conv2"]}}}
+    )
+    assert load(tmp_path, own).adaptation.lora.target_modules == ("conv2",)
+
+
+def test_weights_resolve_through_paths(tmp_path):
+    data = merged()
+    data["model"]["backbone"] = {"name": "swin_v2_b", "weights": "satlas_aerial"}
+    paths = {**PATHS, "backbone_weights": {"swin_v2_b": {"satlas_aerial": "/w/a.pth"}}}
+    cfg = load(tmp_path, data, paths)
+    assert cfg.weights_file == "/w/a.pth"
+    assert cfg.model.backbone.pretrained
+    assert cfg.name == "s1_swin_v2_b.satlas_aerial_full_f0123"
+
+
+# ------------------------------------------------------------------ cross-field checks
+
+
+def test_unknown_backbone_and_weight_source(tmp_path):
+    data = merged()
+    data["model"]["backbone"] = {"name": "vit_h", "weights": None}
+    assert "unknown backbone 'vit_h'" in errors_of(tmp_path, data)
+    data["model"]["backbone"] = {"name": "resnet50", "weights": "imagenet"}
+    assert "'imagenet' is not a weight source of resnet50" in errors_of(tmp_path, data)
+    data["model"]["backbone"] = {"name": "resnet50", "weights": "deepforest"}
+    assert "no file for resnet50.deepforest" in errors_of(tmp_path, data)
+
+
+def test_fold_checks(tmp_path):
+    assert "val_folds: [4] also in train_folds" in errors_of(
+        tmp_path, merged({"data": {"train_folds": [0, 4]}})
+    )
+    assert "folds [7] outside 0..4" in errors_of(
+        tmp_path, merged({"data": {"train_folds": [7]}})
+    )
+    assert "repeated fold" in errors_of(
+        tmp_path, merged({"data": {"train_folds": [1, 1]}})
+    )
+
+
+def test_seed_tag_must_be_known(tmp_path):
+    assert "seed_tag: 's9' is not one of" in errors_of(
+        tmp_path, merged({"experiment": {"seed_tag": "s9"}})
+    )
+
+
+def test_monitor_metric_must_be_logged(tmp_path):
+    msg = errors_of(
+        tmp_path, merged({"trainer": {"monitor": {"metric": "val/bbox_mAP_50"}}})
+    )
+    assert "is not logged by the instance_seg engine" in msg
+
+
+def test_llrd_num_layers_must_fit_the_backbone(tmp_path):
+    msg = errors_of(tmp_path, merged({"adaptation": {"llrd_num_layers": 5}}))
+    assert "adaptation.llrd_num_layers: 5 is too small" in msg
+
+
+def test_anchor_sizes_match_fpn_levels(tmp_path):
+    data = merged()
+    data["model"]["rpn"] = {"anchor_sizes": [32, 64]}
+    assert "model.rpn.anchor_sizes: needs one size per FPN level (4)" in errors_of(
+        tmp_path, data
+    )
+
+
+def test_unknown_arch_and_arch_specific_keys(tmp_path):
+    data = merged()
+    data["model"] = {**data["model"], "arch": "upernet"}
+    assert "model.arch: 'upernet' is not one of ['maskrcnn']" in errors_of(
+        tmp_path, data
+    )
+    data["model"] = {**MINIMAL["model"], "decode_head": {}}
+    assert "model.decode_head: unknown key" in errors_of(tmp_path, data)
+
+
+# ------------------------------------------------------------------ files: base, paths, grid
+
+
+def test_base_chain_is_relative_and_merged(tmp_path):
+    (tmp_path / "sub").mkdir()
+    write(tmp_path, "root.yaml", MINIMAL)
+    write(tmp_path, "sub/mid.yaml", {"base": "../root.yaml", "optim": {"lr": 0.5}})
+    leaf = write(
+        tmp_path, "leaf.yaml", {"base": "sub/mid.yaml", "optim": {"weight_decay": 0.1}}
+    )
+    cfg = load_config(write(tmp_path, "p.yaml", PATHS), leaf)
+    assert (cfg.optim.lr, cfg.optim.weight_decay) == (0.5, 0.1)
+
+
+def test_base_cycle_is_an_error(tmp_path):
+    write(tmp_path, "a.yaml", {"base": "b.yaml"})
+    write(tmp_path, "b.yaml", {"base": "a.yaml"})
+    with pytest.raises(ConfigError, match="cycle"):
+        load_config(write(tmp_path, "p.yaml", PATHS), str(tmp_path / "a.yaml"))
+
+
+def test_paths_in_a_config_file_are_an_error(tmp_path):
+    with pytest.raises(ConfigError, match="may not contain 'paths'"):
+        load(tmp_path, {**MINIMAL, "paths": PATHS})
+
+
+def test_grid_expands_in_order(tmp_path):
+    sweep = {
+        **MINIMAL,
+        "grid": {
+            "experiment.seed_tag": ["s1", "s2"],
+            "adaptation.method": ["full", "frozen", "lora"],
+        },
+    }
+    p = write(tmp_path, "p.yaml", PATHS)
+    cfgs = load_sweep(p, write(tmp_path, "sweep.yaml", sweep))
+    assert [(c.experiment.seed_tag, c.adaptation.method) for c in cfgs] == [
+        ("s1", "full"), ("s1", "frozen"), ("s1", "lora"),
+        ("s2", "full"), ("s2", "frozen"), ("s2", "lora"),
+    ]  # fmt: skip
+    with pytest.raises(ConfigError, match="load_sweep"):
+        load_config(p, str(tmp_path / "sweep.yaml"))
+
+
+def test_grid_section_values_vary_together(tmp_path):
+    paths = {
+        **PATHS,
+        "backbone_weights": {
+            "resnet50": {"deepforest": "/w/r.pt"},
+            "swin_v2_b": {"satlas_aerial": "/w/s.pth"},
+        },
+    }
+    sweep = {
+        **MINIMAL,
+        "grid": {
+            "model.backbone": [
+                {"name": "resnet50", "weights": "deepforest"},
+                {"name": "swin_v2_b", "weights": "satlas_aerial"},
+            ]
+        },
+    }
+    cfgs = load_sweep(
+        write(tmp_path, "p.yaml", paths), write(tmp_path, "s.yaml", sweep)
+    )
+    assert [c.weights_file for c in cfgs] == ["/w/r.pt", "/w/s.pth"]
+    # LoRA targets are filled per combination
+    assert [c.adaptation.lora.target_modules for c in cfgs] == [
+        LORA_TARGETS["resnet50"],
+        LORA_TARGETS["swin_v2_b"],
+    ]
+
+
+def test_bad_grid_value_fails_before_anything_runs(tmp_path):
+    sweep = {**MINIMAL, "grid": {"adaptation.method": ["full", "bogus"]}}
+    with pytest.raises(ConfigError, match=r"\[1\]"):
+        load_sweep(write(tmp_path, "p.yaml", PATHS), write(tmp_path, "s.yaml", sweep))
+
+
+def test_file_without_grid_is_a_sweep_of_one(tmp_path):
+    cfgs = load_sweep(
+        write(tmp_path, "p.yaml", PATHS), write(tmp_path, "c.yaml", MINIMAL)
+    )
+    assert len(cfgs) == 1
+
+
+# ------------------------------------------------------------------ round trip
+
+
+def test_saved_config_has_no_paths_and_round_trips(tmp_path):
+    cfg = make_cfg("swin_v2_b", "lora", weights_file="/w/s.pth")
+    saved = to_dict(cfg)
+    assert "paths" not in saved
+    text = yaml.safe_dump(saved)
     assert "!!python" not in text
-    assert to_dotdict(yaml.safe_load(text)) == cfg
+    back = config_from_dict(yaml.safe_load(text))
+    assert back == dataclasses.replace(cfg, paths=None)
+    assert back.name == cfg.name
+    with pytest.raises(ConfigError, match="no paths"):
+        _ = back.weights_file
+
+
+def test_saved_config_is_a_valid_config_file(tmp_path):
+    """A run's config.yaml re-runs the same experiment on any machine."""
+    cfg = load(tmp_path, MINIMAL)
+    again = load_config(
+        write(tmp_path, "p.yaml", PATHS), write(tmp_path, "saved.yaml", to_dict(cfg))
+    )
+    assert again == cfg
+
+
+# ------------------------------------------------------------------ tables agree
+
+
+def test_tables_match_the_code():
+    from adapt_itc.models.archs import ARCHS
+    from adapt_itc.models.backbones.registry import BACKBONES
+    from adapt_itc.training.engines import ENGINES
+
+    assert set(LORA_TARGETS) == set(BACKBONES)
+    assert set(ARCH_CONFIGS) == set(ARCHS)
+    assert {c.TASK for c in ARCH_CONFIGS.values()} <= set(ENGINES)
+
+
+def test_from_dict_rejects_non_mappings():
+    with pytest.raises(ConfigError):
+        from_dict(Config, ["not", "a", "mapping"])

@@ -14,6 +14,7 @@ import torch
 
 from adapt_itc.models.backbones.custom import CONVNEXT_SIZES, ConvNeXtBackbone
 from adapt_itc.models.backbones.dinov3_convnext import ConvNeXt, LayerNorm
+from adapt_itc.models.backbones.weights import WeightSource, load_backbone_weights
 
 SIZE = "tiny"
 SEED = 1234
@@ -53,7 +54,7 @@ def test_layernorm_defaults_to_identity_affine():
 
 
 def test_from_scratch_has_no_uninitialized_tensors(nan_filled_empty):
-    backbone = ConvNeXtBackbone(checkpoint_path=None, backbone_type=SIZE)
+    backbone = ConvNeXtBackbone(backbone_type=SIZE, init_weights=True)
     bad = [
         n
         for n, t in [*backbone.named_parameters(), *backbone.named_buffers()]
@@ -64,7 +65,7 @@ def test_from_scratch_has_no_uninitialized_tensors(nan_filled_empty):
 
 def test_from_scratch_uses_convnext_init():
     torch.manual_seed(SEED)
-    backbone = ConvNeXtBackbone(checkpoint_path=None, backbone_type=SIZE)
+    backbone = ConvNeXtBackbone(backbone_type=SIZE, init_weights=True)
 
     norms = custom_layernorms(backbone)
     # stem + 3 downsample layers + one per block
@@ -92,7 +93,7 @@ def test_from_scratch_uses_convnext_init():
 
 def test_from_scratch_features_are_finite():
     torch.manual_seed(SEED)
-    backbone = ConvNeXtBackbone(checkpoint_path=None, backbone_type=SIZE).eval()
+    backbone = ConvNeXtBackbone(backbone_type=SIZE, init_weights=True).eval()
     with torch.no_grad():
         feats = backbone(torch.rand(1, 3, 128, 128))
     assert list(feats) == ["0", "1", "2", "3"]
@@ -103,7 +104,7 @@ def test_from_scratch_features_are_finite():
 def test_from_scratch_is_seed_reproducible():
     def build():
         torch.manual_seed(SEED)
-        return ConvNeXtBackbone(checkpoint_path=None, backbone_type=SIZE).state_dict()
+        return ConvNeXtBackbone(backbone_type=SIZE, init_weights=True).state_dict()
 
     a, b = build(), build()
     assert a.keys() == b.keys()
@@ -126,9 +127,16 @@ def fake_checkpoint(tmp_path):
     return path, sd
 
 
+def pretrained_convnext(path):
+    """A pretrained build as the Mask R-CNN builder does it: no own init, then load the file."""
+    backbone = ConvNeXtBackbone(backbone_type=SIZE, init_weights=False)
+    load_backbone_weights(backbone.body, str(path), WeightSource())
+    return backbone
+
+
 def test_pretrained_loads_checkpoint_exactly(fake_checkpoint):
     path, sd = fake_checkpoint
-    backbone = ConvNeXtBackbone(checkpoint_path=str(path), backbone_type=SIZE)
+    backbone = pretrained_convnext(path)
     loaded = backbone.body.state_dict()
     assert loaded.keys() == sd.keys()
     assert all(torch.equal(loaded[k], sd[k]) for k in sd)
@@ -141,7 +149,7 @@ def test_pretrained_skips_init_weights(fake_checkpoint, monkeypatch):
         raise AssertionError("init_weights() must not run when a checkpoint is given")
 
     monkeypatch.setattr(ConvNeXt, "init_weights", fail)
-    ConvNeXtBackbone(checkpoint_path=str(path), backbone_type=SIZE)
+    pretrained_convnext(path)
 
 
 def test_pretrained_rng_stream_unchanged(fake_checkpoint):
@@ -154,7 +162,7 @@ def test_pretrained_rng_stream_unchanged(fake_checkpoint):
     expected = torch.rand(16)
 
     torch.manual_seed(SEED)
-    ConvNeXtBackbone(checkpoint_path=str(path), backbone_type=SIZE)
+    pretrained_convnext(path)
     actual = torch.rand(16)
 
     assert torch.equal(expected, actual)

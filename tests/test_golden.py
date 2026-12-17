@@ -15,16 +15,15 @@ import math
 import os
 
 import pytest
-from conftest import ARCHS, METHODS
-from golden_observe import golden_path, observe
+from golden_observe import GOLDEN_ARCHS, GOLDEN_METHODS, golden_path, observe
 
 RECORD = os.environ.get("GOLDEN_RECORD") == "1"
 LOSS_RTOL = 1e-5
 
 CASES = [
     pytest.param(a, m, p, marks=pytest.mark.slow) if a != "resnet50" else (a, m, p)
-    for a in ARCHS
-    for m in METHODS
+    for a in GOLDEN_ARCHS
+    for m in GOLDEN_METHODS
     for p in (False, True)
 ]
 

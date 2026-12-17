@@ -1,7 +1,8 @@
 """Layer-wise learning-rate decay (LLRD) and weight-decay parameter grouping, in plain PyTorch.
 
 LR_i = base_lr * layer_decay ** (num_layers - 1 - i). Parameters outside the backbone body (neck,
-RPN, heads) get the top layer id, i.e. the full base LR.
+RPN, heads), and body parameters the layer map doesn't place (``layer_id_fn`` returns None), get the
+top layer id, i.e. the full base LR.
 """
 
 from collections.abc import Callable
@@ -62,13 +63,13 @@ def build_layer_decay_param_groups(
     weight_decay: float,
     layer_decay: float,
     num_layers: int,
-    layer_id_fn: Callable[[str], int],
+    layer_id_fn: Callable[[str], int | None],
     backbone_prefix: str = "backbone.body.",
 ) -> tuple[list[dict], ParamTable]:
     """LLRD groups keyed by (layer id, decay/no-decay). Only trainable parameters are included.
 
-    ``layer_id_fn`` gets the name with ``backbone_prefix`` stripped; names outside the prefix get
-    ``num_layers - 1`` (full LR).
+    ``layer_id_fn`` gets the name with ``backbone_prefix`` stripped; names outside the prefix, and
+    names it returns None for, get ``num_layers - 1`` (full LR).
     """
     top = num_layers - 1
     scales = {i: layer_decay ** (top - i) for i in range(num_layers)}
@@ -80,6 +81,8 @@ def build_layer_decay_param_groups(
         decay_type = "no_decay" if no_weight_decay(name, param) else "decay"
         if name.startswith(backbone_prefix):
             layer_id = layer_id_fn(name[len(backbone_prefix) :])
+            if layer_id is None:
+                layer_id = top
             if not 0 <= layer_id <= top:
                 raise ValueError(
                     f"layer_id_fn returned {layer_id} for {name}; expected 0..{top}"

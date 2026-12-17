@@ -5,13 +5,14 @@ import os
 import lightning as L
 import pytest
 import torch
+from conftest import make_cfg
 from torch.utils.data import DataLoader, TensorDataset
 
 from adapt_itc.inference.predict import _resolve_run_paths
-from adapt_itc.utils.misc import DotDict
+from adapt_itc.io.config import MonitorCfg, TrainerCfg
 from scripts.train import build_checkpoint_callback, select_test_checkpoint
 
-MONITOR = "val/bbox_mAP_50"
+MONITOR = "val/bbox_map_50"
 VAL_SCORES = [0.3, 0.5, 0.4]  # best at epoch 1, last at epoch 2
 
 
@@ -37,15 +38,9 @@ def _loader():
     return DataLoader(TensorDataset(torch.randn(4, 2)), batch_size=2)
 
 
-def _fit(run_dir, best_checkpoint):
-    cfg = DotDict(
-        trainer=DotDict(
-            best_checkpoint=DotDict(monitor=MONITOR, mode="max")
-            if best_checkpoint
-            else None
-        )
-    )
-    ckpt_callback = build_checkpoint_callback(cfg, str(run_dir))
+def _fit(run_dir):
+    trainer_cfg = TrainerCfg(monitor=MonitorCfg(metric=MONITOR, mode="max"))
+    ckpt_callback = build_checkpoint_callback(trainer_cfg, str(run_dir))
     trainer = L.Trainer(
         max_epochs=len(VAL_SCORES),
         callbacks=[ckpt_callback],
@@ -65,12 +60,12 @@ def _fit(run_dir, best_checkpoint):
     strict=True,
 )
 def test_best_checkpoint_is_tested_and_predicted(tmp_path):
-    ckpt_callback = _fit(tmp_path, best_checkpoint=True)
+    ckpt_callback = _fit(tmp_path)
     assert sorted(f for f in os.listdir(tmp_path) if f.endswith(".ckpt")) == [
         "best.ckpt",
         "last.ckpt",
     ]
-    path, info = select_test_checkpoint(ckpt_callback, {})
+    path, info = select_test_checkpoint(ckpt_callback, fast_dev_run=False)
     assert path == str(tmp_path / "best.ckpt")
     assert info["checkpoint"] == "best.ckpt"
     assert info["checkpoint_epoch"] == 1
@@ -80,16 +75,8 @@ def test_best_checkpoint_is_tested_and_predicted(tmp_path):
     assert _resolve_run_paths(str(tmp_path))[1] == str(tmp_path / "best.ckpt")
 
 
-def test_without_best_checkpoint_falls_back_to_last(tmp_path):
-    ckpt_callback = _fit(tmp_path, best_checkpoint=False)
-    path, info = select_test_checkpoint(ckpt_callback, {})
-    assert info["checkpoint"] == "last.ckpt" and info["checkpoint_epoch"] == 2
-    assert _resolve_run_paths(str(tmp_path))[1] == str(tmp_path / "last.ckpt")
-    assert path == str(tmp_path / "last.ckpt")
-
-
 def test_fast_dev_run_tests_in_memory_weights():
-    assert select_test_checkpoint(None, {"fast_dev_run": True}) == (
+    assert select_test_checkpoint(None, fast_dev_run=True) == (
         None,
         {"checkpoint": None},
     )
@@ -98,13 +85,19 @@ def test_fast_dev_run_tests_in_memory_weights():
 def test_make_run_dir_never_reuses_a_directory(tmp_path):
     from adapt_itc.utils.run import make_run_dir
 
-    cfg = DotDict(
-        paths=DotDict(output_root=str(tmp_path / "runs")),
-        experiment=DotDict(name="s1_swin_lora_full"),
-    )
-    base = tmp_path / "runs" / "s1_swin_lora_full"
+    cfg = make_cfg("resnet50", "lora", output_root=str(tmp_path / "runs"))
+    base = tmp_path / "runs" / cfg.name
     assert make_run_dir(cfg) == str(base)  # creates output_root too
     assert make_run_dir(cfg) == f"{base}_v2"
-    (tmp_path / "runs" / "s1_swin_lora_full_v3").mkdir()  # taken, even though empty
+    (tmp_path / "runs" / f"{cfg.name}_v3").mkdir()  # taken, even though empty
     assert make_run_dir(cfg) == f"{base}_v4"
     assert all(not os.listdir(p) for p in (tmp_path / "runs").iterdir())
+
+
+def test_make_run_dir_uses_the_group_folder(tmp_path):
+    from adapt_itc.utils.run import make_run_dir
+
+    cfg = make_cfg(
+        "resnet50", "lora", output_root=str(tmp_path), experiment={"group": "sweep_a"}
+    )
+    assert make_run_dir(cfg) == str(tmp_path / "sweep_a" / cfg.name)

@@ -1,0 +1,5 @@
+# One batch of train/val/test, to check a setup end to end.
+base: ../experiments/maskrcnn_oamtcd.yaml
+experiment: {group: debug}
+trainer: {fast_dev_run: true}
+data: {num_workers: 0}
