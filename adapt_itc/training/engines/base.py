@@ -1,8 +1,9 @@
 """Task-independent Lightning engine: loss summing, optimizer and schedule.
 
 Task engines (``InstanceSegEngine``, later ``SemanticSegEngine`` ...) subclass this, add their own
-validation/test steps and metrics, and declare the metric names they log in ``VAL_METRICS`` (the
-config loader checks ``trainer.monitor.metric`` against it). The engine never builds models or
+validation/test steps and metrics, and declare the metric names they log in ``VAL_METRICS`` and
+``TEST_METRICS`` (the config loader checks ``trainer.monitor.metric`` against ``VAL_METRICS``;
+``train.py`` saves the ``TEST_METRICS`` to results.yaml). The engine never builds models or
 datasets and never writes files.
 """
 
@@ -15,6 +16,7 @@ from adapt_itc.training.optimizers import build_optimizer, warmup_cosine
 
 class BaseEngine(L.LightningModule):
     VAL_METRICS: tuple[str, ...] = ()
+    TEST_METRICS: tuple[str, ...] = ()
 
     def __init__(
         self,

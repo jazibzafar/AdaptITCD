@@ -18,6 +18,23 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-18 — Lightning 2.6: stale `last.ckpt` could be tested
+- **Symptom (latent):** Under Lightning 2.6 (`dl4rest`), with a monitored `ModelCheckpoint`
+  (`save_top_k=1`) and `save_last=True`, `last.ckpt` is only rewritten when the best checkpoint is
+  (seen 2026-12-17: 3 epochs, best at epoch 1 → `last.ckpt` holds epoch 1). `train.py` fell back to
+  `last.ckpt` when no best checkpoint existed, and `predict.py` loaded it when `best.ckpt` was
+  missing, so both could have used stale weights.
+- **Fix:** Step 2 of the IO redesign. `scripts/train.py` keeps only `best.ckpt`
+  (`save_last=False`, in `<run>/checkpoints/`). `select_test_weights` tests the best checkpoint
+  if validation saved one, else the final in-memory weights. `results.yaml` records
+  `selection: {checkpoint: best | final, epoch, monitor, best_val_score}`. The tested weights
+  are exported to `model.pt` (`io/model_io.py`), the only file `predict.py` loads, and
+  `checkpoints/` is deleted afterwards.
+- **Affected runs:** None: runs made so far used Lightning 2.4 (`ssl-forest`), where `last.ckpt`
+  is the final epoch, and they are all being retrained.
+- **Verify:** `tests/test_checkpointing.py` (best vs final selection, no `last.ckpt`);
+  `tests/test_scripts.py::test_train_then_predict` (`model.pt` equals the tested `best.ckpt`).
+
 ### 2026-12-17 — Backbone checkpoints loaded with `strict=False`, missing keys only printed
 - **Symptom (latent):** A backbone checkpoint with a different key layout (another prefix, a renamed
   module) loaded nothing, or only part of the backbone, and training went on from random init. The
@@ -305,4 +322,4 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| **Lightning 2.6: `last.ckpt` is stale when a best checkpoint is monitored.** With `save_top_k=1` + `save_last=True`, `last.ckpt` is only rewritten when the top-k checkpoint is (seen 2026-12-17: 3 epochs, best at epoch 1 → `last.ckpt` holds epoch 1). `train.py` tests `best.ckpt`, so normal runs are fine, but its fallback to `last.ckpt` (monitor set, no best) would test stale weights. To be fixed in step 2 of `docs/io_config_redesign.md`: test the in-memory final weights instead of `last.ckpt`. Pinned by the `xfail` in `tests/test_checkpointing.py`. | `scripts/train.py::select_test_checkpoint`, Lightning `ModelCheckpoint` | None: runs so far were made with Lightning 2.4 (`ssl-forest`), where `last.ckpt` is the final epoch |
+| **Test/val MAP counts only the top 100 detections per image.** torchmetrics `MeanAveragePrecision` uses `max_detection_thresholds=[1, 10, 100]`, and `map*`/`mar_100` use the last one, while the model keeps up to `roi_heads.detections_per_img` = 150. 32 of 1,308 test tiles (44 of 2,218 in fold 4) have > 100 annotated trees (max 193; 12 % of all test annotations), so recall and AP on dense tiles are capped. Not changed yet: raising the threshold changes the metric definition (and torchmetrics' key names, e.g. `mar_150`). | `training/engines/instance_seg.py` | All runs, equally: numbers are comparable with each other but understate AP on dense tiles |

@@ -5,34 +5,40 @@ from lightning.pytorch.callbacks import Callback
 
 
 class TrainingStatsCallback(Callback):
-    def __init__(self, stats_dict):
-        self.stats = stats_dict
+    """Collects training time, epochs/steps run and peak GPU memory in ``self.stats``.
+
+    Writes nothing: ``train.py`` puts ``stats`` into results.yaml (``efficiency``). Peak memory is
+    read after each training batch (so it covers training, not validation-only peaks); it is
+    ``None`` when the model doesn't train on a CUDA device.
+    """
+
+    def __init__(self):
+        self.stats: dict = {}
+        self._start = 0.0
+        self._peak_allocated = self._peak_reserved = 0
+        self._cuda = False
 
     def on_fit_start(self, trainer, pl_module):
-        self.start_time = time.perf_counter()
-
-        if torch.cuda.is_available():
+        self._start = time.perf_counter()
+        self._peak_allocated = self._peak_reserved = 0
+        self._cuda = pl_module.device.type == "cuda"
+        if self._cuda:
             torch.cuda.reset_peak_memory_stats()
 
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
-        if torch.cuda.is_available():
-            self.stats["peak_vram_bytes"] = max(
-                self.stats.get("peak_vram_bytes", 0),
-                torch.cuda.max_memory_allocated(),
+        if self._cuda:
+            self._peak_allocated = max(
+                self._peak_allocated, torch.cuda.max_memory_allocated()
             )
-
-            self.stats["peak_reserved_bytes"] = max(
-                self.stats.get("peak_reserved_bytes", 0),
-                torch.cuda.max_memory_reserved(),
+            self._peak_reserved = max(
+                self._peak_reserved, torch.cuda.max_memory_reserved()
             )
 
     def on_fit_end(self, trainer, pl_module):
-        total_time = time.perf_counter() - self.start_time
-
-        self.stats["train_time_sec"] = total_time
-        self.stats["train_time_min"] = total_time / 60
-
-        if torch.cuda.is_available():
-            self.stats["peak_vram_mb"] = self.stats["peak_vram_bytes"] / 1024**2
-
-            self.stats["peak_reserved_mb"] = self.stats["peak_reserved_bytes"] / 1024**2
+        self.stats = {
+            "train_time_sec": time.perf_counter() - self._start,
+            "epochs_run": trainer.current_epoch,
+            "steps_run": trainer.global_step,
+            "peak_vram_mb": self._peak_allocated / 1024**2 if self._cuda else None,
+            "peak_reserved_mb": self._peak_reserved / 1024**2 if self._cuda else None,
+        }

@@ -28,8 +28,31 @@ def to_cpu_preds(
     return cpu_outputs, cpu_targets
 
 
+# Scalar outputs of torchmetrics MeanAveragePrecision (its per-class outputs are left out).
+MAP_KEYS = (
+    "map",
+    "map_50",
+    "map_75",
+    "map_small",
+    "map_medium",
+    "map_large",
+    "mar_1",
+    "mar_10",
+    "mar_100",
+    "mar_small",
+    "mar_medium",
+    "mar_large",
+)
+
+
+def map_metric_names(stage: str, iou_type: str) -> tuple[str, ...]:
+    return tuple(f"{stage}/{iou_type}_{k}" for k in MAP_KEYS)
+
+
 class InstanceSegEngine(BaseEngine):
-    VAL_METRICS = ("val/bbox_map_50",)
+    # Validation computes bbox metrics only, to stay fast; test computes bbox and segm.
+    VAL_METRICS = map_metric_names("val", "bbox")
+    TEST_METRICS = map_metric_names("test", "bbox") + map_metric_names("test", "segm")
 
     def __init__(self, model, spec, model_cfg, optim, adaptation):
         super().__init__(model, spec, model_cfg, optim, adaptation)
@@ -37,7 +60,10 @@ class InstanceSegEngine(BaseEngine):
         self.val_map_bbox = MeanAveragePrecision(iou_type="bbox")
         self.test_map_bbox = MeanAveragePrecision(iou_type="bbox")
         self.test_map_segm = MeanAveragePrecision(iou_type="segm")
-        self.test_metrics: dict[str, float] = {}
+
+    def _log_map(self, stage: str, iou_type: str, result: dict) -> None:
+        for k in MAP_KEYS:
+            self.log(f"{stage}/{iou_type}_{k}", result[k], prog_bar=k == "map_50")
 
     def validation_step(self, batch, batch_idx):
         images, targets = batch
@@ -46,8 +72,7 @@ class InstanceSegEngine(BaseEngine):
         self.val_map_bbox.update(preds, gts)
 
     def on_validation_epoch_end(self):
-        bbox = self.val_map_bbox.compute()
-        self.log("val/bbox_map_50", bbox["map_50"], prog_bar=True)
+        self._log_map("val", "bbox", self.val_map_bbox.compute())
         self.val_map_bbox.reset()
         gc.collect()
         torch.cuda.empty_cache()
@@ -60,20 +85,9 @@ class InstanceSegEngine(BaseEngine):
         self.test_map_segm.update(preds, gts)
 
     def on_test_epoch_end(self):
-        bbox = self.test_map_bbox.compute()
-        segm = self.test_map_segm.compute()
-        self.log("test/bbox_map_50", bbox["map_50"])
-        self.log("test/segm_map_50", segm["map_50"])
-        # Written to accuracy_metrics.yaml
-        self.test_metrics = {
-            "bbox_map_50": float(bbox["map_50"]),
-            "mask_map_50": float(segm["map_50"]),
-        }
+        self._log_map("test", "bbox", self.test_map_bbox.compute())
+        self._log_map("test", "segm", self.test_map_segm.compute())
         self.test_map_bbox.reset()
         self.test_map_segm.reset()
         gc.collect()
         torch.cuda.empty_cache()
-        print("\n" + "=" * 30)
-        print(f"FINAL TEST MASK mAP: {self.test_metrics['mask_map_50']:.4f}")
-        print(f"FINAL TEST BBOX mAP: {self.test_metrics['bbox_map_50']:.4f}")
-        print("=" * 30 + "\n")

@@ -4,10 +4,10 @@ import numpy as np
 import torch
 import yaml
 
-from adapt_itc.utils.io import make_yaml_safe, write_dict_to_yaml
+from adapt_itc.io.yaml import dump_yaml, load_yaml, to_yaml_safe
 
 
-def test_write_dict_to_yaml_is_safe_loadable(tmp_path):
+def test_dump_yaml_is_safe_loadable(tmp_path):
     data = {
         "targets": ("qkv", "proj"),
         "nested": {"shape": (3, 4), "ids": {1, 2}},
@@ -21,7 +21,7 @@ def test_write_dict_to_yaml_is_safe_loadable(tmp_path):
         "none": None,
     }
     f = tmp_path / "out.yaml"
-    write_dict_to_yaml(f, data)
+    dump_yaml(data, str(f))
     text = f.read_text()
     assert "!!python" not in text
     back = yaml.safe_load(text)
@@ -34,4 +34,11 @@ def test_write_dict_to_yaml_is_safe_loadable(tmp_path):
         and back["array"] == [0, 1, 2]
     )
     assert back["path"] == str(tmp_path) and back["none"] is None
-    assert make_yaml_safe(back) == back  # idempotent on plain data
+    assert to_yaml_safe(back) == back  # idempotent on plain data
+
+
+def test_dump_yaml_keeps_order_and_leaves_no_tmp_file(tmp_path):
+    f = tmp_path / "out.yaml"
+    dump_yaml({"b": 1, "a": 2}, str(f))
+    assert list(load_yaml(str(f))) == ["b", "a"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out.yaml"]

@@ -404,27 +404,28 @@ def from_dict(cls, data: Mapping):
     return out
 
 
-def _plain(obj):
+def to_plain(obj):
+    """A config object (or any part of one) as plain dicts, lists and scalars."""
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return {f.name: _plain(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
+        return {f.name: to_plain(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
     if isinstance(obj, Mapping):
-        return {k: _plain(v) for k, v in obj.items()}
+        return {k: to_plain(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [_plain(v) for v in obj]
+        return [to_plain(v) for v in obj]
     return obj
 
 
 def to_dict(cfg: Config) -> dict:
     """Plain nested dicts/lists for config.yaml and model.pt. ``paths`` is left out: it's
     machine-specific, and a saved config must load on any machine."""
-    out = _plain(cfg)
+    out = to_plain(cfg)
     out.pop("paths")
     return out
 
 
 def config_from_dict(data: Mapping, paths: PathsCfg | None = None) -> Config:
     """A Config from a saved ``to_dict`` (config.yaml, model.pt), optionally with this machine's paths."""
-    cfg = from_dict(Config, {**data, "paths": _plain(paths) if paths else None})
+    cfg = from_dict(Config, {**data, "paths": to_plain(paths) if paths else None})
     validate(cfg)
     return cfg
 

@@ -2,10 +2,23 @@
 
 Status: **in progress** on branch `redesign-io`.
 - Step 0 (golden test): done.
-- Step 1 (config + components): done. Interim until step 2: `scripts/train.py` still uses
-  `utils/run.py` (run dir, `config.yaml`, `metadata.yaml`) and Lightning checkpoints, and writes
-  `efficiency_metrics.yaml`/`accuracy_metrics.yaml`; `predict.py` loads `best.ckpt`/`last.ckpt`
-  with the run's `config.yaml`; `utils/io.py` and `utils/ckpt_tools.py` still exist.
+- Step 1 (config + components): done.
+- Step 2 (run IO): done. Next: step 3 (sweep CLI, `collect.py`).
+- Deviations from the text below, decided while implementing step 2:
+  - `VAL_METRICS` lists every scalar bbox MAP output (`val/bbox_map`, `val/bbox_map_50`, ...,
+    `val/bbox_mar_large`): validation already computes them, so any can be the monitor.
+    `TEST_METRICS` is the same for `test/bbox_*` and `test/segm_*` (24 names). The per-class
+    outputs of torchmetrics are not stored.
+  - `results.yaml` `efficiency`: `train_time_sec`, `epochs_run`, `steps_run`, `peak_vram_mb`,
+    `peak_reserved_mb` (the peaks are `null` when not training on a GPU). `selection` always has
+    `checkpoint`, `epoch`, `monitor`, `best_val_score` (`null` for `final`).
+  - `write_metadata(cfg, adaptation_summary)` has no `sweep` argument yet: it comes with the
+    sweep CLI in step 3. `metadata.gpu` is `null` when `trainer.accelerator` is `cpu`.
+  - `predict.py --out` defaults to `prediction_<image>.png` next to the model.
+    `inference/predict.draw_prediction` returns the drawing; the script writes the PNG.
+  - `adapt_itc.io` re-exports `save_model`/`load_model` lazily (`model_io` imports torch and the
+    model code, which imports `io.config`).
+  - `config.to_plain` (was `_plain`) is public: `RunDir` uses it for the paths in `metadata.yaml`.
 - Deviations from the text below, decided while implementing step 1:
   - `RPNCfg` also has `score_thresh: 0.0` (torchvision's `rpn_score_thresh`), so every MaskRCNN
     setting is explicit.
@@ -89,42 +102,53 @@ All dataclasses are `frozen=True`. Lists are stored as tuples so they are immuta
 ```python
 SEEDS = {"s1": 1234, "s2": 4319, "s3": 6147}
 
-LORA_TARGETS = {                                    # default LoRA targets per backbone
-    "resnet50":       ("conv1", "conv2", "conv3"),
-    "swin_v2_b":      ("qkv", "proj", "mlp.0", "mlp.3"),
+LORA_TARGETS = {  # default LoRA targets per backbone
+    "resnet50": ("conv1", "conv2", "conv3"),
+    "swin_v2_b": ("qkv", "proj", "mlp.0", "mlp.3"),
     "convnext_small": ("pwconv1", "pwconv2"),
 }
 
-class ExperimentCfg:
-    seed_tag: str                                   # required; must be a key of SEEDS
-    group: str | None = None                        # parent folder under output_root
-    @property
-    def seed(self) -> int: return SEEDS[self.seed_tag]
 
-class PathsCfg:                                     # only from --paths; never saved with the config
+class ExperimentCfg:
+    seed_tag: str  # required; must be a key of SEEDS
+    group: str | None = None  # parent folder under output_root
+
+    @property
+    def seed(self) -> int:
+        return SEEDS[self.seed_tag]
+
+
+class PathsCfg:  # only from --paths; never saved with the config
     output_root: str
     data_root: str
-    backbone_weights: dict[str, dict[str, str]]     # backbone -> weight source -> file
+    backbone_weights: dict[str, dict[str, str]]  # backbone -> weight source -> file
+
 
 class DataCfg:
-    train_folds: tuple[int, ...]                    # required; e.g. (0, 1, 2, 3)
+    train_folds: tuple[int, ...]  # required; e.g. (0, 1, 2, 3)
     val_folds: tuple[int, ...] = (4,)
     batch_size: int = 2
     num_workers: int = 8
 
-class BackboneCfg:                                  # shared by every architecture
-    name: str                                       # required; a registry key, e.g. "convnext_small"
-    weights: str | None                             # required; a weight-source name, or None = random init
+
+class BackboneCfg:  # shared by every architecture
+    name: str  # required; a registry key, e.g. "convnext_small"
+    weights: str | None  # required; a weight-source name, or None = random init
+
     @property
-    def pretrained(self) -> bool: return self.weights is not None
+    def pretrained(self) -> bool:
+        return self.weights is not None
+
 
 # --- Architecture-specific model sections. `model.arch` selects which one is used. ---
+
 
 class FPNCfg:
     out_channels: int = 256
 
-class RPNCfg:                                       # defaults = today's values / torchvision's
-    anchor_sizes: tuple[int, ...] = (32, 64, 128, 256)   # one per FPN level
+
+class RPNCfg:  # defaults = today's values / torchvision's
+    anchor_sizes: tuple[int, ...] = (32, 64, 128, 256)  # one per FPN level
     aspect_ratios: tuple[float, ...] = (0.5, 1.0, 2.0)
     nms_thresh: float = 0.7
     fg_iou_thresh: float = 0.7
@@ -136,6 +160,7 @@ class RPNCfg:                                       # defaults = today's values 
     post_nms_top_n_train: int = 2000
     post_nms_top_n_test: int = 1000
 
+
 class ROIHeadsCfg:
     score_thresh: float = 0.05
     nms_thresh: float = 0.5
@@ -144,42 +169,51 @@ class ROIHeadsCfg:
     bg_iou_thresh: float = 0.5
     batch_size_per_image: int = 512
     positive_fraction: float = 0.25
-    mask_threshold: float = 0.5                     # binarizes predicted masks: evaluation and predict.py
+    mask_threshold: float = 0.5  # binarizes predicted masks: evaluation and predict.py
+
 
 class MaskRCNNCfg:
     arch: Literal["maskrcnn"]
     backbone: BackboneCfg
-    img_size: int = 1024                            # GeneralizedRCNNTransform min_size = max_size
+    img_size: int = 1024  # GeneralizedRCNNTransform min_size = max_size
     neck: FPNCfg = FPNCfg()
     rpn: RPNCfg = RPNCfg()
     roi_heads: ROIHeadsCfg = ROIHeadsCfg()
     # validate(): len(rpn.anchor_sizes) == number of FPN levels (4)
 
+
 # A later architecture adds its own dataclass, e.g.
 # class UPerNetCfg: arch: Literal["upernet"]; backbone: BackboneCfg; neck: ...; decode_head: DecodeHeadCfg
+
 
 class LoraCfg:
     rank: int = 16
     alpha: int = 32
     dropout: float = 0.05
-    target_modules: tuple[str, ...]                 # YAML may omit it: the loader fills LORA_TARGETS[backbone]
+    target_modules: tuple[
+        str, ...
+    ]  # YAML may omit it: the loader fills LORA_TARGETS[backbone]
+
 
 class AdaptationCfg:
-    method: Literal["full", "frozen", "lora"]       # required
-    layer_decay: float = 0.75                       # LLRD, used by full
-    llrd_num_layers: int = 6                        # see "LLRD layers" below
+    method: Literal["full", "frozen", "lora"]  # required
+    layer_decay: float = 0.75  # LLRD, used by full
+    llrd_num_layers: int = 6  # see "LLRD layers" below
     lora: LoraCfg
 
-class OptimCfg:                                     # AdamW; betas/eps are PyTorch's defaults
+
+class OptimCfg:  # AdamW; betas/eps are PyTorch's defaults
     lr: float = 1e-4
     weight_decay: float = 0.05
     warmup_frac: float = 0.1
 
+
 class MonitorCfg:
-    metric: str = "val/bbox_map_50"                 # must be one of the engine's declared val metrics
+    metric: str = "val/bbox_map_50"  # must be one of the engine's declared val metrics
     mode: Literal["min", "max"] = "max"
 
-class TrainerCfg:                                   # typed; no pass-through to Lightning
+
+class TrainerCfg:  # typed; no pass-through to Lightning
     accelerator: str = "gpu"
     devices: int = 1
     max_epochs: int = 50
@@ -187,31 +221,36 @@ class TrainerCfg:                                   # typed; no pass-through to 
     check_val_every_n_epoch: int = 5
     log_every_n_steps: int = 100
     fast_dev_run: bool = False
-    monitor: MonitorCfg = MonitorCfg()              # drives both best-checkpoint and early stopping
-    early_stopping_patience: int | None = 3         # in validation checks; None = off
+    monitor: MonitorCfg = MonitorCfg()  # drives both best-checkpoint and early stopping
+    early_stopping_patience: int | None = 3  # in validation checks; None = off
+
 
 class Config:
     experiment: ExperimentCfg
-    paths: PathsCfg | None                          # None only for a config read back from a run
+    paths: PathsCfg | None  # None only for a config read back from a run
     data: DataCfg
-    model: MaskRCNNCfg                              # in general: the dataclass of ARCHS[model.arch]
+    model: MaskRCNNCfg  # in general: the dataclass of ARCHS[model.arch]
     adaptation: AdaptationCfg
     optim: OptimCfg = OptimCfg()
     trainer: TrainerCfg = TrainerCfg()
 
     @property
-    def task(self) -> str:        # "instance_seg"; selects the engine
+    def task(self) -> str:  # "instance_seg"; selects the engine
         return ARCHS[self.model.arch].task
 
     @property
-    def name(self) -> str:        # "s1_swin_v2_b.satlas_aerial_lora_f0123"
+    def name(self) -> str:  # "s1_swin_v2_b.satlas_aerial_lora_f0123"
         bb = self.model.backbone
         folds = "".join(map(str, self.data.train_folds))
-        return (f"{self.experiment.seed_tag}_{bb.name}.{bb.weights or 'scratch'}"
-                f"_{self.adaptation.method}_f{folds}")
+        return (
+            f"{self.experiment.seed_tag}_{bb.name}.{bb.weights or 'scratch'}"
+            f"_{self.adaptation.method}_f{folds}"
+        )
 
     @property
-    def weights_file(self) -> str | None:  # paths.backbone_weights[name][weights]; error if paths is None
+    def weights_file(
+        self,
+    ) -> str | None:  # paths.backbone_weights[name][weights]; error if paths is None
         ...
 ```
 
