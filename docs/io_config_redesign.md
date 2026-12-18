@@ -6,7 +6,7 @@ proposed; where the code differs, the deviations listed here win.
 - Step 1 (config + components): done.
 - Step 2 (run IO): done.
 - Step 3 (sweeps): done.
-- Step 4 (docs, smoke run): done. README, `PLAN.md` and the fixes log updated; smoke run on real
+- Step 4 (docs, smoke run): done. README and the fixes log updated; smoke run on real
   data (GPU): train (`configs/debug/smoke.yaml`), `predict.py`, `collect.py`, and `--all` over a
   two-combination sweep.
 - Deviations from the text below, decided while implementing step 3:
@@ -64,7 +64,7 @@ proposed; where the code differs, the deviations listed here win.
 Non-goals:
 - **Old runs.** Every experiment will be retrained, so the new code reads only the new formats.
   There is no legacy reader and no migration script.
-- **Augmentation.** The pipeline is going to be rewritten separately (see `PLAN.md`).
+- **Augmentation.** The pipeline is going to be rewritten separately (planned in the local `.claude/plan.md`).
   `get_train_transforms()` stays as it is until then.
 
 ## Rules the code must follow
