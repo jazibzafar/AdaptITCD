@@ -18,6 +18,26 @@ To add an entry, copy the template:
 
 ## Fixed
 
+### 2026-12-18 — MAP counted only the top 100 detections per image
+- **Symptom:** Val/test MAP and recall were capped on dense tiles. 32 of 1,308 test tiles (44 of
+  2,218 in fold 4) have more than 100 annotated trees (up to 193; together 12 % of all test
+  annotations), but only each image's 100 highest-scoring detections were counted.
+- **Cause:** torchmetrics `MeanAveragePrecision` defaults to `max_detection_thresholds=[1, 10,
+  100]`, and `map*`/`mar_100` use the last one. The model kept up to `detections_per_img` = 150.
+  Simply raising the torchmetrics threshold is not enough: pycocotools hard-codes 100 for the
+  overall `map`, which then comes out as -1 (thresholds `[1, 10, 200]`) or silently stays capped
+  at 100 next to `map_50`/`map_75` computed at 200 (thresholds `[1, 100, 200]`).
+- **Fix:** `training/metrics.py`: thresholds `(1, 10, 200)` (`MAX_DETECTIONS`), and the 12 summary
+  numbers are computed from torchmetrics' precision/recall arrays (`extended_summary=True`), all
+  at 200, the way pycocotools computes them at 100. The metric `mar_100` is now `mar_200`
+  (`val/bbox_mar_200`, `test/segm_mar_200`, ...). `model.roi_heads.detections_per_img` default
+  150 → 200 (only affects inference/evaluation, not the training loss). The engine refuses a
+  `detections_per_img` above 200, which evaluation would silently truncate.
+- **Affected runs:** All earlier runs' MAP numbers understate AP on dense tiles. They are all
+  being retrained; don't compare old and new numbers.
+- **Verify:** `tests/test_metrics.py` (the summary equals torchmetrics' own at thresholds
+  `(1, 10, 100)`, bbox and segm; a 180-tree tile scores 1.0 at 200 and 0.554 at 100).
+
 ### 2026-12-18 — Lightning 2.6: stale `last.ckpt` could be tested
 - **Symptom (latent):** Under Lightning 2.6 (`dl4rest`), with a monitored `ModelCheckpoint`
   (`save_top_k=1`) and `save_last=True`, `last.ckpt` is only rewritten when the best checkpoint is
@@ -322,4 +342,4 @@ To add an entry, copy the template:
 
 | Issue | Where | Impact on existing runs |
 |---|---|---|
-| **Test/val MAP counts only the top 100 detections per image.** torchmetrics `MeanAveragePrecision` uses `max_detection_thresholds=[1, 10, 100]`, and `map*`/`mar_100` use the last one, while the model keeps up to `roi_heads.detections_per_img` = 150. 32 of 1,308 test tiles (44 of 2,218 in fold 4) have > 100 annotated trees (max 193; 12 % of all test annotations), so recall and AP on dense tiles are capped. Not changed yet: raising the threshold changes the metric definition (and torchmetrics' key names, e.g. `mar_150`). | `training/engines/instance_seg.py` | All runs, equally: numbers are comparable with each other but understate AP on dense tiles |
+| None currently | | |

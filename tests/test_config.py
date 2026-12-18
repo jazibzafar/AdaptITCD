@@ -84,7 +84,7 @@ def test_repo_smoke_config_loads():
 def test_defaults_come_from_the_schema(tmp_path):
     cfg = load(tmp_path, MINIMAL)
     assert cfg.optim.lr == 1e-4 and cfg.trainer.max_epochs == 50
-    assert cfg.model.roi_heads.detections_per_img == 150
+    assert cfg.model.roi_heads.detections_per_img == 200
     assert cfg.model.roi_heads.mask_threshold == 0.5
     assert cfg.adaptation.llrd_num_layers == 6
     assert cfg.data.val_folds == (4,)

@@ -8,7 +8,9 @@ Status: **in progress** on branch `redesign-io`.
   - `VAL_METRICS` lists every scalar bbox MAP output (`val/bbox_map`, `val/bbox_map_50`, ...,
     `val/bbox_mar_large`): validation already computes them, so any can be the monitor.
     `TEST_METRICS` is the same for `test/bbox_*` and `test/segm_*` (24 names). The per-class
-    outputs of torchmetrics are not stored.
+    outputs of torchmetrics are not stored. MAP counts 200 detections per image (`mar_200`, not
+    `mar_100`) and `roi_heads.detections_per_img` defaults to 200 (was 150); see the 2026-12-18
+    entry in `docs/fixes_and_known_issues.md`.
   - `results.yaml` `efficiency`: `train_time_sec`, `epochs_run`, `steps_run`, `peak_vram_mb`,
     `peak_reserved_mb` (the peaks are `null` when not training on a GPU). `selection` always has
     `checkpoint`, `epoch`, `monitor`, `best_val_score` (`null` for `final`).
@@ -164,7 +166,7 @@ class RPNCfg:  # defaults = today's values / torchvision's
 class ROIHeadsCfg:
     score_thresh: float = 0.05
     nms_thresh: float = 0.5
-    detections_per_img: int = 150
+    detections_per_img: int = 200                 # <= training/metrics.MAX_DETECTIONS
     fg_iou_thresh: float = 0.5
     bg_iou_thresh: float = 0.5
     batch_size_per_image: int = 512
@@ -279,7 +281,7 @@ ARCHS = {"maskrcnn": Arch(task="instance_seg", cfg=MaskRCNNCfg, build=build_mask
 ### Metrics
 
 - One naming scheme everywhere: `{stage}/{metric}`, all lower case, e.g. `val/bbox_map_50`,
-  `test/segm_map`, `test/bbox_mar_100`. TensorBoard, `results.yaml` and `trainer.monitor.metric`
+  `test/segm_map`, `test/bbox_mar_200`. TensorBoard, `results.yaml` and `trainer.monitor.metric`
   all use the same strings.
 - Each engine declares the metrics it logs: `InstanceSegEngine.VAL_METRICS` and `TEST_METRICS`.
   The loader checks `trainer.monitor.metric` against the engine's `VAL_METRICS`, so a typo fails
@@ -288,6 +290,9 @@ ARCHS = {"maskrcnn": Arch(task="instance_seg", cfg=MaskRCNNCfg, build=build_mask
   small/medium/large, mar_*), for both bbox and segm, so later comparisons don't need retraining.
   Validation keeps computing bbox only, to stay fast.
 - Evaluation binarizes masks at `model.roi_heads.mask_threshold`.
+- Up to 200 detections per image are counted (`training/metrics.py`), not COCO's 100: OAM-TCD
+  tiles hold up to 193 trees. The summary numbers are computed from torchmetrics' precision/recall
+  arrays, because pycocotools hard-codes 100 for the overall `map`.
 
 ### LLRD layers
 

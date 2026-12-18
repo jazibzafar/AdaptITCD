@@ -142,7 +142,9 @@ class RPNCfg:
 class ROIHeadsCfg:
     score_thresh: float = 0.05
     nms_thresh: float = 0.5
-    detections_per_img: int = 150
+    detections_per_img: int = (
+        200  # <= training/metrics.MAX_DETECTIONS (OAM-TCD tiles: up to 193 trees)
+    )
     fg_iou_thresh: float = 0.5
     bg_iou_thresh: float = 0.5
     batch_size_per_image: int = 512
