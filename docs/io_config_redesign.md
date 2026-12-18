@@ -1,10 +1,14 @@
 # IO / config redesign
 
-Status: **in progress** on branch `redesign-io`.
+Status: **implemented** (2026-12-18, branch `redesign-io`). The text below is the design as
+proposed; where the code differs, the deviations listed here win.
 - Step 0 (golden test): done.
 - Step 1 (config + components): done.
 - Step 2 (run IO): done.
-- Step 3 (sweeps): done. Next: step 4 (docs, smoke run).
+- Step 3 (sweeps): done.
+- Step 4 (docs, smoke run): done. README, `PLAN.md` and the fixes log updated; smoke run on real
+  data (GPU): train (`configs/debug/smoke.yaml`), `predict.py`, `collect.py`, and `--all` over a
+  two-combination sweep.
 - Deviations from the text below, decided while implementing step 3:
   - `train.py`: exactly one selected combination (`--index 17`, or a file without `grid:`) runs in
     the process; several (`--index 3,17,40-45`, `--all`) run one by one as child

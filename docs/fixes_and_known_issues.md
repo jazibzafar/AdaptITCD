@@ -3,6 +3,11 @@
 A running log of bugs found, what was changed, and **which existing runs are affected**. Check this
 before comparing results across runs or re-running old configs.
 
+Entries dated before 2026-12-18 describe the code before the IO/config redesign
+(`docs/io_config_redesign.md`): they mention files that no longer exist (`accuracy_metrics.yaml`,
+`last.ckpt`, `utils/io.py`, `make_run_dir`, ...). Every run made before the redesign is to be
+retrained.
+
 To add an entry, copy the template:
 
 ```markdown

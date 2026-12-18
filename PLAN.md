@@ -2,9 +2,11 @@
 
 Work planned but not yet started. Designs that are being implemented have their own docs in `docs/`.
 
-## In progress
+## Done
 
-- **IO/config redesign** — `docs/io_config_redesign.md`.
+- **IO/config redesign** (2026-12-18) — `docs/io_config_redesign.md`. Next: retrain the main grid
+  (`configs/sweeps/main_grid.yaml`); no earlier run is comparable (see
+  `docs/fixes_and_known_issues.md`).
 
 ## Later
 
