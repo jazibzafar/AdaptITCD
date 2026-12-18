@@ -1,5 +1,6 @@
 """End to end on CPU: scripts/train.py then scripts/predict.py on a tiny synthetic OAM-TCD folder."""
 
+import csv
 import json
 import os
 
@@ -9,9 +10,9 @@ import torch
 import yaml
 from tifffile import imwrite
 
-from adapt_itc.io import RunDir, load_model, load_yaml
+from adapt_itc.io import RunDir, load_config, load_model, load_yaml
 from adapt_itc.training.engines import ENGINES
-from scripts import predict, train
+from scripts import collect, predict, train
 
 SIZE = 128
 N_IMAGES = 2  # per split
@@ -160,7 +161,36 @@ def test_train_then_predict(tmp_path, data_root, config_files, monkeypatch):
 def test_a_run_dir_config_reruns_the_experiment(tmp_path, config_files):
     """A saved config.yaml is a valid --config (paths come from --paths)."""
     paths, config = config_files
-    cfg = train.load_config(paths, config)
+    cfg = load_config(paths, config)
     run = RunDir.create(cfg)
     run.write_config(cfg)
-    assert train.load_config(paths, run.config_file) == cfg
+    assert load_config(paths, run.config_file) == cfg
+
+
+def test_sweep_index_run_then_collect(tmp_path, config_files):
+    """One sweep combination in process: metadata records it, and collect.py reports the run."""
+    paths, _ = config_files
+    sweep = tmp_path / "sweep.yaml"
+    sweep.write_text(
+        yaml.safe_dump(
+            {
+                "base": "experiment.yaml",
+                "experiment": {"group": "grid"},
+                "grid": {"adaptation.method": ["lora", "frozen"]},
+            }
+        )
+    )
+    train.main(["--paths", paths, "--config", str(sweep), "--index", "1"])
+
+    (run,) = RunDir.find(str(tmp_path / "out"))
+    assert run.read_metadata()["sweep"] == {"file": str(sweep), "index": 1, "total": 2}
+
+    out = tmp_path / "results.csv"
+    collect.main(["--paths", paths, "-o", str(out)])
+    with open(out) as f:
+        (row,) = list(csv.DictReader(f))
+    assert row["group"] == "grid" and row["method"] == "frozen"
+    assert row["name"] == "s1_resnet50.scratch_frozen_f0"
+    assert row["finished"] == "True" and row["sweep_index"] == "1"
+    assert row["selection.checkpoint"] == "best" and row["efficiency.epochs_run"] == "2"
+    assert "test/segm_map_50" in row and row["run_dir"] == run.path

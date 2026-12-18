@@ -1,0 +1,14 @@
+# The main comparison: 3 seeds x 3 backbones (each with its pretrained weights) x 3 adaptation
+# methods x 3 training-fold subsets = 81 runs, in <output_root>/main_grid/.
+#   python scripts/train.py --paths configs/paths/local.yaml --config configs/sweeps/main_grid.yaml --list
+# Combination indices depend on this file: submit SLURM arrays from a committed version.
+base: ../experiments/maskrcnn_oamtcd.yaml
+experiment: {group: main_grid}
+grid: # cartesian product; the last key varies fastest
+  experiment.seed_tag: [s1, s2, s3]
+  model.backbone: # name and weights vary together, so each value is a whole section
+    - {name: resnet50, weights: deepforest}
+    - {name: swin_v2_b, weights: satlas_aerial}
+    - {name: convnext_small, weights: dinov3_lvd1689m}
+  adaptation.method: [full, frozen, lora]
+  data.train_folds: [[0, 1, 2, 3], [0, 1], [1]]

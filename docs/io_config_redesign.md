@@ -3,7 +3,24 @@
 Status: **in progress** on branch `redesign-io`.
 - Step 0 (golden test): done.
 - Step 1 (config + components): done.
-- Step 2 (run IO): done. Next: step 3 (sweep CLI, `collect.py`).
+- Step 2 (run IO): done.
+- Step 3 (sweeps): done. Next: step 4 (docs, smoke run).
+- Deviations from the text below, decided while implementing step 3:
+  - `train.py`: exactly one selected combination (`--index 17`, or a file without `grid:`) runs in
+    the process; several (`--index 3,17,40-45`, `--all`) run one by one as child
+    `train.py --index i` processes. Exit code 1 if any child failed.
+  - `--list` prints `<index>  <group>/<name>`. A grid file without `--list`/`--index`/`--all` is
+    an error.
+  - `io.config` also has `has_grid(config_file)` (sweep or not, for `sweep:` in metadata) and
+    `load_paths(paths_file)` (a checked `PathsCfg`, for `collect.py`).
+  - `RunDir.find(output_root)` lists run dirs (`<name>` or `<group>/<name>` with a
+    `config.yaml`); `read_config`/`read_metadata`/`read_results` read them. Dirs without
+    `config.yaml` (all pre-redesign runs) are ignored; unreadable configs are skipped with a
+    message.
+  - `collect.py` columns: `group, name, version, finished, seed_tag, backbone, weights, method,
+    train_folds, lr, layer_decay, lora_rank, sweep_index`, then `test/*`, `selection.*`,
+    `efficiency.*`, and `run_dir` last. `--group` is repeatable (`''` = no group); naming
+    `--group debug` includes the debug group too.
 - Deviations from the text below, decided while implementing step 2:
   - `VAL_METRICS` lists every scalar bbox MAP output (`val/bbox_map`, `val/bbox_map_50`, ...,
     `val/bbox_mar_large`): validation already computes them, so any can be the monitor.
@@ -166,7 +183,7 @@ class RPNCfg:  # defaults = today's values / torchvision's
 class ROIHeadsCfg:
     score_thresh: float = 0.05
     nms_thresh: float = 0.5
-    detections_per_img: int = 200                 # <= training/metrics.MAX_DETECTIONS
+    detections_per_img: int = 200  # <= training/metrics.MAX_DETECTIONS
     fg_iou_thresh: float = 0.5
     bg_iou_thresh: float = 0.5
     batch_size_per_image: int = 512

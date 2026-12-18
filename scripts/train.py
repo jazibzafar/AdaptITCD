@@ -1,9 +1,20 @@
-"""Train + test one experiment.
+"""Train + test one experiment, or chosen combinations of a sweep.
 
+    # one run: an experiment file, or a run's saved config.yaml
     python scripts/train.py --paths configs/paths/local.yaml \\
         --config configs/experiments/maskrcnn_oamtcd.yaml
+    # sweep (a file with grid:): list it, run chosen combinations, or run all of them
+    python scripts/train.py --paths ... --config configs/sweeps/main_grid.yaml --list
+    python scripts/train.py --paths ... --config configs/sweeps/main_grid.yaml --index 17
+    python scripts/train.py --paths ... --config configs/sweeps/main_grid.yaml --index 3,17,40-45
+    python scripts/train.py --paths ... --config configs/sweeps/main_grid.yaml --all
 
-Flow: load config -> seed -> create run dir -> config.yaml -> build model -> adaptation ->
+One selected combination runs in this process (SLURM arrays: --index $SLURM_ARRAY_TASK_ID).
+Several run one after another, each in a child process (`train.py --index i`), so GPU memory is
+freed between runs and a failure doesn't stop the rest; the failed indices are printed at the end
+in --index format. Every run creates a new run dir (no skip, no resume).
+
+Flow of one run: seed -> create run dir -> config.yaml -> build model -> adaptation ->
 metadata.yaml -> fit -> test the selected weights -> model.pt -> results.yaml (last) -> delete the
 Lightning checkpoints. A run dir without results.yaml did not finish.
 """
@@ -13,6 +24,8 @@ import os
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import argparse
+import subprocess
+import sys
 
 import lightning as L
 import torch
@@ -26,7 +39,7 @@ from lightning.pytorch.loggers import TensorBoardLogger
 from adapt_itc.callbacks import TrainingStatsCallback
 from adapt_itc.datasets.constants import NUM_CLASSES
 from adapt_itc.datasets.datamodule import OAMTCDDataModule
-from adapt_itc.io import RunDir, load_config, save_model
+from adapt_itc.io import Config, RunDir, has_grid, load_sweep, save_model
 from adapt_itc.io.config import TrainerCfg
 from adapt_itc.models.archs import ARCHS
 from adapt_itc.training.engines import ENGINES
@@ -41,9 +54,58 @@ def parse_args(argv=None):
         "--paths", required=True, help="machine paths YAML (configs/paths/...)"
     )
     parser.add_argument(
-        "--config", required=True, help="experiment YAML, or a run's config.yaml"
+        "--config",
+        required=True,
+        help="experiment or sweep YAML, or a run's config.yaml",
     )
-    return parser.parse_args(argv)
+    select = parser.add_mutually_exclusive_group()
+    select.add_argument(
+        "--list", action="store_true", help="print the combinations and exit"
+    )
+    select.add_argument(
+        "--index", help="combinations to run: 17, or a list with ranges: 3,17,40-45"
+    )
+    select.add_argument("--all", action="store_true", help="run every combination")
+    return parser, parser.parse_args(argv)
+
+
+def parse_indices(spec: str, total: int) -> list[int]:
+    """``"3,17,40-45"`` -> ``[3, 17, 40, 41, 42, 43, 44, 45]`` (sorted, no duplicates)."""
+    indices = set()
+    for part in spec.split(","):
+        part = part.strip()
+        try:
+            if "-" in part:
+                lo, hi = (int(x) for x in part.split("-"))
+                if lo > hi:
+                    raise ValueError
+                indices.update(range(lo, hi + 1))
+            else:
+                indices.add(int(part))
+        except ValueError:
+            raise ValueError(
+                f"--index {spec!r}: {part!r} is not an index or a range like 40-45"
+            ) from None
+    bad = sorted(i for i in indices if not 0 <= i < total)
+    if bad:
+        raise ValueError(
+            f"--index {spec!r}: {bad} out of range: the sweep has {total} "
+            f"combinations (0-{total - 1})"
+        )
+    return sorted(indices)
+
+
+def format_indices(indices) -> str:
+    """The inverse of ``parse_indices``: ``[3, 17, 40, 41, 42]`` -> ``"3,17,40-42"``."""
+    parts, indices = [], sorted(indices)
+    i = 0
+    while i < len(indices):
+        j = i
+        while j + 1 < len(indices) and indices[j + 1] == indices[j] + 1:
+            j += 1
+        parts.append(str(indices[i]) if i == j else f"{indices[i]}-{indices[j]}")
+        i = j + 1
+    return ",".join(parts)
 
 
 def build_checkpoint_callback(
@@ -105,9 +167,7 @@ def select_test_weights(
     }
 
 
-def main(argv=None):
-    args = parse_args(argv)
-    cfg = load_config(args.paths, args.config)
+def run_one(cfg: Config, sweep: dict | None) -> None:
     L.seed_everything(cfg.experiment.seed)
     run = RunDir.create(cfg)
     print(f"Run directory: {run.path}")
@@ -120,7 +180,7 @@ def main(argv=None):
     print(
         f"Adaptation: {cfg.adaptation.method} | parameters: {adaptation_summary['parameters']}"
     )
-    run.write_metadata(cfg, adaptation_summary)
+    run.write_metadata(cfg, adaptation_summary, sweep=sweep)
 
     datamodule = OAMTCDDataModule(cfg.data, cfg.paths.data_root)
     engine = ENGINES[cfg.task](model, spec, cfg.model, cfg.optim, cfg.adaptation)
@@ -155,6 +215,59 @@ def main(argv=None):
     )
     run.remove_checkpoints()
     print(f"Done: {run.path}")
+
+
+def run_children(paths: str, config: str, indices: list[int]) -> list[int]:
+    """Run each index as ``train.py --index i`` in a child process; returns the failed ones."""
+    failed = []
+    for n, i in enumerate(indices, 1):
+        print(f"\n=== [{n}/{len(indices)}] sweep index {i} ===", flush=True)
+        cmd = [sys.executable, os.path.abspath(__file__), "--paths", paths]
+        result = subprocess.run([*cmd, "--config", config, "--index", str(i)])
+        if result.returncode != 0:
+            print(f"=== sweep index {i} failed (exit code {result.returncode}) ===")
+            failed.append(i)
+    return failed
+
+
+def main(argv=None):
+    parser, args = parse_args(argv)
+    cfgs = load_sweep(args.paths, args.config)  # every combination validated up front
+    is_sweep = has_grid(args.config)
+
+    if args.list:
+        width = len(str(len(cfgs) - 1))
+        for i, cfg in enumerate(cfgs):
+            print(f"{i:>{width}}  {cfg.experiment.group or '-'}/{cfg.name}")
+        return
+    if args.index is not None:
+        try:
+            indices = parse_indices(args.index, len(cfgs))
+        except ValueError as e:
+            parser.error(str(e))
+    elif args.all or not is_sweep:
+        indices = list(range(len(cfgs)))
+    else:
+        parser.error(
+            f"{args.config} is a sweep of {len(cfgs)} combinations: "
+            "pass --list, --index or --all"
+        )
+
+    if len(indices) == 1:
+        i = indices[0]
+        sweep = (
+            {"file": os.path.abspath(args.config), "index": i, "total": len(cfgs)}
+            if is_sweep
+            else None
+        )
+        run_one(cfgs[i], sweep)
+        return
+
+    failed = run_children(args.paths, args.config, indices)
+    print(f"\n{len(indices) - len(failed)}/{len(indices)} runs finished")
+    if failed:
+        print(f"Failed: --index {format_indices(failed)}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

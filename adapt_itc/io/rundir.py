@@ -21,8 +21,8 @@ import subprocess
 from importlib import metadata as importlib_metadata
 from typing import Any
 
-from adapt_itc.io.config import Config, to_dict, to_plain
-from adapt_itc.io.yaml import dump_yaml
+from adapt_itc.io.config import Config, config_from_dict, to_dict, to_plain
+from adapt_itc.io.yaml import dump_yaml, load_yaml
 
 TRACKED_PACKAGES = (
     "torch",
@@ -70,6 +70,25 @@ class RunDir:
                 candidate = f"{base}_v{version}"
 
     @classmethod
+    def find(cls, output_root: str) -> list[RunDir]:
+        """Every run dir under ``output_root`` (``<name>`` or ``<group>/<name>``), sorted by path.
+
+        A run dir is a directory with a ``config.yaml``."""
+        runs = []
+        if not os.path.isdir(output_root):
+            return runs
+        for entry in sorted(os.scandir(output_root), key=lambda e: e.name):
+            if not entry.is_dir():
+                continue
+            if os.path.isfile(os.path.join(entry.path, cls.CONFIG)):
+                runs.append(cls(entry.path))
+                continue
+            for sub in sorted(os.scandir(entry.path), key=lambda e: e.name):
+                if sub.is_dir() and os.path.isfile(os.path.join(sub.path, cls.CONFIG)):
+                    runs.append(cls(sub.path))
+        return runs
+
+    @classmethod
     def open(cls, path: str) -> RunDir:
         """An existing run: its directory, or a file inside it (e.g. its ``model.pt``)."""
         if os.path.isfile(path):
@@ -108,12 +127,35 @@ class RunDir:
     def finished(self) -> bool:
         return os.path.exists(self.results_file)
 
+    # ------------------------------------------------------------------ readers
+
+    def read_config(self) -> Config:
+        """The run's config (``paths`` is None)."""
+        return config_from_dict(load_yaml(self.config_file))
+
+    def read_metadata(self) -> dict | None:
+        return (
+            load_yaml(self.metadata_file)
+            if os.path.exists(self.metadata_file)
+            else None
+        )
+
+    def read_results(self) -> dict | None:
+        """``results.yaml``, or None if the run didn't finish."""
+        return load_yaml(self.results_file) if self.finished else None
+
     # ------------------------------------------------------------------ writers
 
     def write_config(self, cfg: Config) -> None:
         dump_yaml(to_dict(cfg), self.config_file)
 
-    def write_metadata(self, cfg: Config, adaptation_summary: dict[str, Any]) -> None:
+    def write_metadata(
+        self,
+        cfg: Config,
+        adaptation_summary: dict[str, Any],
+        sweep: dict[str, Any] | None = None,
+    ) -> None:
+        """``sweep``: ``{file, index, total}`` for a run from a sweep file, else None."""
         import torch  # here, not at module level: importing adapt_itc.io stays cheap
 
         weights_file = cfg.weights_file
@@ -137,6 +179,7 @@ class RunDir:
                 "benchmark": torch.backends.cudnn.benchmark,
             },
             "parameters": adaptation_summary,
+            "sweep": sweep,
         }
         dump_yaml(meta, self.metadata_file)
 

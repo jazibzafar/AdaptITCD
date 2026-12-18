@@ -201,6 +201,7 @@ def test_freeze_batchnorm_preserves_outputs():
     """Eval-mode outputs are unchanged after converting BatchNorm to FrozenBatchNorm2d."""
     from adapt_itc.training.strategies.freezing import freeze_batchnorm
 
+    torch.manual_seed(0)
     model, _, _, _ = build("resnet50", "full")  # plain BN
     body = model.get_submodule("backbone.body")
     for m in body.modules():
@@ -216,7 +217,10 @@ def test_freeze_batchnorm_preserves_outputs():
     with torch.no_grad():
         out = body(x)
     for k in ref:
-        torch.testing.assert_close(out[k], ref[k], rtol=1e-4, atol=1e-4)
+        # FrozenBatchNorm2d folds the BN affine into one scale/shift, so float32 rounding differs:
+        # ~1e-6 of the output scale (features reach ~100 here), hence a scale-relative atol.
+        scale = ref[k].abs().max().item()
+        torch.testing.assert_close(out[k], ref[k], rtol=1e-4, atol=1e-5 * scale)
 
 
 @pytest.mark.parametrize("num_layers", [6, 8])

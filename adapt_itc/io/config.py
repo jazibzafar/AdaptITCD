@@ -586,6 +586,16 @@ def load_config(paths_file: str, config_file: str) -> Config:
     return build_config(data, _read_paths(paths_file))
 
 
+def load_paths(paths_file: str) -> PathsCfg:
+    """Just the machine paths (e.g. for tools that read output_root), checked like in a config."""
+    return from_dict(PathsCfg, _read_paths(paths_file))
+
+
+def has_grid(config_file: str) -> bool:
+    """Whether the file (or a base it inherits from) has a ``grid:``, i.e. is a sweep."""
+    return _compose(config_file)[1] is not None
+
+
 def load_sweep(paths_file: str, config_file: str) -> list[Config]:
     """Every combination of the file's ``grid:`` (or just the one config if there is none).
 
