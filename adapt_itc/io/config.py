@@ -152,7 +152,15 @@ class FPNCfg:
 
 @dataclass(frozen=True)
 class RPNCfg:
-    anchor_sizes: tuple[int, ...] = (32, 64, 128, 256)  # one per FPN level
+    # Anchor sizes per FPN level (strides 4, 8, 16, 32), the same count on every level: 3 per
+    # level, round(16 * 2.5 ** (level + j / 3)). From scripts/hparams/anchor_stats.py: 81% of
+    # the training boxes get an anchor with IoU >= 0.7 (torchvision's 32..256, one per level: 35%).
+    anchor_sizes: tuple[tuple[int, ...], ...] = (
+        (16, 22, 29),
+        (40, 54, 74),
+        (100, 136, 184),
+        (250, 339, 461),
+    )
     aspect_ratios: tuple[float, ...] = (0.5, 1.0, 2.0)
     nms_thresh: float = 0.7
     fg_iou_thresh: float = 0.7
@@ -192,10 +200,17 @@ class MaskRCNNCfg:
     roi_heads: ROIHeadsCfg = field(default_factory=ROIHeadsCfg)
 
     def __post_init__(self):
-        if len(self.rpn.anchor_sizes) != FPN_LEVELS:
+        sizes = [list(level) for level in self.rpn.anchor_sizes]
+        if len(sizes) != FPN_LEVELS:
             raise ConfigError(
-                f"rpn.anchor_sizes: needs one size per FPN level ({FPN_LEVELS}), "
-                f"got {list(self.rpn.anchor_sizes)}"
+                f"rpn.anchor_sizes: needs one list of sizes per FPN level ({FPN_LEVELS}), "
+                f"got {sizes}"
+            )
+        # torchvision's RPN head predicts the same number of anchors at every level
+        if not sizes[0] or any(len(level) != len(sizes[0]) for level in sizes):
+            raise ConfigError(
+                f"rpn.anchor_sizes: every FPN level needs the same, non-zero number of "
+                f"sizes, got {sizes}"
             )
 
 

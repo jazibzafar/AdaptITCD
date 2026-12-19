@@ -6,6 +6,9 @@ Adaptation (freezing / LoRA) is applied afterwards by ``adapt_itc.training.strat
 Every field of ``MaskRCNNCfg`` is passed to torchvision explicitly, so no torchvision default
 decides a setting silently (``tests/test_mask_rcnn_cfg.py`` checks each one arrives). Not
 configurable, so torchvision's defaults: ImageNet ``image_mean``/``image_std``, ``bbox_reg_weights``.
+
+The RPN's box-to-anchor IoU is replaced by ``box_ops.chunked_box_iou`` (same values, a fraction of
+the memory on dense tiles); it is a plain attribute, so the state dict is unchanged.
 """
 
 from torch import nn
@@ -16,6 +19,7 @@ from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork
 from adapt_itc.io.config import MaskRCNNCfg
 from adapt_itc.models.backbones.registry import BackboneSpec, get_backbone_spec
 from adapt_itc.models.backbones.weights import load_backbone_weights
+from adapt_itc.models.integrations.torchvision.box_ops import chunked_box_iou
 
 # Parameter-name prefix of the backbone body inside the built MaskRCNN.
 BACKBONE_BODY_PREFIX = "backbone.body."
@@ -23,7 +27,7 @@ BACKBONE_BODY_PREFIX = "backbone.body."
 
 class BackboneWithFPN(nn.Module):
     """Backbone (dict of 4 maps keyed "0".."3") + FPN without the extra max-pool level,
-    which matches the 4 anchor sizes."""
+    which matches the 4 levels of ``rpn.anchor_sizes``."""
 
     def __init__(self, body, out_channels: int):
         super().__init__()
@@ -64,7 +68,7 @@ def build_mask_rcnn(
 
     rpn, roi = cfg.rpn, cfg.roi_heads
     anchor_generator = AnchorGenerator(
-        sizes=tuple((s,) for s in rpn.anchor_sizes),
+        sizes=tuple(tuple(level) for level in rpn.anchor_sizes),
         aspect_ratios=(tuple(rpn.aspect_ratios),) * len(rpn.anchor_sizes),
     )
     model = MaskRCNN(
@@ -91,5 +95,8 @@ def build_mask_rcnn(
         box_batch_size_per_image=roi.batch_size_per_image,
         box_positive_fraction=roi.positive_fraction,
         # roi.mask_threshold is used by evaluation and prediction, not by the model
+    )
+    model.rpn.box_similarity = (
+        chunked_box_iou  # training only: matching boxes to anchors
     )
     return model, spec

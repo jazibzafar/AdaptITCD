@@ -1,7 +1,8 @@
 # Hyperparameter search design
 
-Status: **design agreed** (2026-12-18); **step 1 (config changes) implemented** (2026-12-19),
-steps 2–7 not started. Nothing is retrained until this search, the study redesign and the
+Status: **design agreed** (2026-12-18); **step 1 (config changes) implemented** (2026-12-19);
+**step 2 (anchor statistics) done** (2026-12-19, see "Anchor statistics" below); **paused**
+before step 3 until the study redesign and the augmentation rewrite are settled. Nothing is retrained until this search, the study redesign and the
 augmentation rewrite are settled (see `.claude/plan.md`).
 
 Where the code differs from the text below, these deviations win (decided while implementing
@@ -66,6 +67,20 @@ scores on `val/bbox_map_50`. The test set is never used for any choice.
   lora run out of memory, frozen 4.6 GiB; swin_v2_b at batch 1: 8.3 (full), 7.5 GiB (lora).
   BatchNorm in the body is frozen for every pretrained run, so accumulation is close to a true
   batch of 4.
+
+  **Re-measured 2026-12-19** with the 3-sizes-per-level anchors and the chunked RPN IoU
+  (`scripts/hparams/measure_vram.py`, same card, ~1 GiB held by another process, pretrained
+  weights, 3 optimizer steps + 1 validation with 200 detections per image), peak reserved GiB on
+  the densest val tile (193 boxes):
+
+  | Backbone | Micro-batch | full | frozen | lora | validation |
+  |---|---|---|---|---|---|
+  | resnet50 | 2 | 6.04 | 3.36 | 6.85 | 3.1 |
+  | swin_v2_b | 1 | 7.57 | 2.92 | 6.17 | 2.4 |
+  | convnext_small | 2 | 7.48 | 3.21 | 7.47 | 3.3 |
+
+  The `MICRO_BATCH` values fit with ≥ 2.3 GiB to spare. swin_v2_b at micro-batch 2 still runs
+  `full` and `lora` out of memory (`frozen`: 3.53 GiB), so it stays at 1.
 - **Early stopping and best-checkpoint selection stay** (patience in validation checks, as now).
   Validation runs every `steps / 10` optimizer steps of the run, so patience means the same in a
   short search run and a full run. A search trial's score is `selection.best_val_score`.
@@ -170,6 +185,54 @@ towards high LRs.
 - **Golden tests:** new anchor defaults change the first training losses, so re-record
   `tests/golden/` with `GOLDEN_RECORD=1` as an intended change.
 
+## Anchor statistics (step 2, 2026-12-19)
+
+`scripts/hparams/anchor_stats.py --paths ... [-o report.yaml]` (no training, ~15 min on CPU).
+Folds 0–3: 11 210 tiles, all 1024 × 1024 (no rescaling at `img_size` 1024), 256 306 boxes.
+
+| | p1 | p10 | p50 | p90 | p99 |
+|---|---|---|---|---|---|
+| box size √(wh), all | 6 | 14 | 43 | 141 | 844 |
+| singletree (205k) | 6 | 13 | 36 | 86 | 173 |
+| treegroup (52k) | 5 | 31 | 114 | 522 | 1024 |
+| h / w, all | 0.25 | 0.68 | 1.0 | 1.48 | 4.1 |
+
+- No zero-size boxes; 428 are thinner than 1 px (still positive, torchvision accepts them).
+- **Most boxes in one tile:** fold 0: 238, fold 1: **722**, fold 2: 264, fold 3: 344, fold 4: 193,
+  test: 193; 19 training tiles have more than 200. All 19 were checked by hand and are correctly
+  annotated (dense scenes). `detections_per_img` (200) only applies at inference and covers every
+  val/test tile, so it stays. The few dense training tiles are accepted as they are.
+- **Coverage** = share of boxes whose best anchor (torchvision's anchors on each level's stride
+  grid) has IoU ≥ 0.7:
+
+  | Anchors (sizes per level; ratios) | Per location | Per image | Coverage | IoU ≥ 0.5 | treegroup / singletree |
+  |---|---|---|---|---|---|
+  | **default** 32, 64, 128, 256; 0.5/1/2 | 3 | 261k | **0.350** | 0.719 | 0.353 / 0.349 |
+  | best with 1 size per level: 24, 42, 74, 129; 5 ratios | 5 | 435k | 0.439 | 0.776 | 0.303 / 0.473 |
+  | 3 per level 16·2.5^(i+j/3) (16 … 461); 0.5/1/2 | 9 | 783k | 0.809 | 0.915 | 0.764 / 0.820 |
+  | 3 per level 16 … 461; 0.5/0.75/1/1.33/2 (best) | 15 | 1306k | 0.841 | 0.917 | 0.784 / 0.856 |
+
+  One size per level can't span 6–1024 px at IoU 0.7. The best single-size set gains 9 points
+  only by giving up the large tree groups. Three sizes per level (as RetinaNet does) covers
+  > 0.9 of every size bin from 16 to 512 px. Boxes under 16 px (13.5%) stay mostly uncovered
+  at stride 4 with any set (best 0.25).
+- **Cost of more anchors.** The RPN matches every box against every anchor of the image, and
+  torchvision's `box_iou` makes `[boxes × anchors × 2]` float32 temporaries. Profiled (ResNet
+  lora, batch 1, 193-box tile): this matching adds 1.69 GiB at peak with the old anchors and
+  5.07 GiB with 9 per location; nothing else grows. With 9 per location every `full` and `lora`
+  run went out of memory at the `MICRO_BATCH` sizes (only `frozen` fit); 2 sizes per level (6 per
+  location, coverage 0.705) still ran ConvNeXt `full`/`lora` out of memory. Fix: the RPN uses
+  `chunked_box_iou` (`models/integrations/torchvision/box_ops.py`), the same IoU over chunks of
+  anchors into one `[boxes × anchors]` matrix; values, matches and losses are identical (golden
+  files unchanged).
+- **Decision (2026-12-19): 3 sizes per level, ratios 0.5/1/2** (the 9-per-location row above):
+  `rpn.anchor_sizes` = ((16, 22, 29), (40, 54, 74), (100, 136, 184), (250, 339, 461)), i.e.
+  `round(16 · 2.5^(level + j/3))`. Within 3 points of the best set found, at 60% of its anchors,
+  with the aspect ratios unchanged. `rpn.anchor_sizes` is now one tuple per level (every level
+  the same count). This changes the RPN head (9 anchors per location instead of 3) and shifts
+  the random init of everything built after it (RPN head, ROI heads, LoRA adapters; pretrained
+  backbone weights are untouched), so the golden files were re-recorded.
+
 ## Future datasets and architectures
 
 - A new dataset or architecture reruns only the zero/low-training dataset+arch level (anchors,
@@ -191,6 +254,13 @@ towards high LRs.
   to mean anything.
 - **GPUs differ.** Seeded results differ between GPU models. Run all rounds of one search on the
   same GPU type where possible, and record it (it is in `metadata.yaml`).
-- **Validation memory** wasn't measured; it is lower than in training (no gradients).
+- **Validation memory** (200 detections per image) is 2.4–3.3 GiB, below training (table under "Global rules").
+- **VRAM** was re-measured with the new anchors (table under "Global rules"); measure again
+  after changing the model, anchors or micro-batches:
+  `scripts/hparams/measure_vram.py --paths ... [--config <sweep>] [--fold 4] [--batch-size N]`
+  (pretrained weights, real engine/optimizer/precision/accumulation, densest tile of the fold;
+  validation with `score_thresh = 0` so every image keeps `detections_per_img` detections). Training tiles with more boxes
+  (up to 722, checked and correct) are few; they were accepted without a separate measurement
+  (`--fold 1` measures the 722-box tile).
 - **The 1% split doesn't exist yet** (splits are fold lists today). The transfer check waits for
   it.

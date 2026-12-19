@@ -17,8 +17,10 @@ CHECKS = {
     ),
     "neck.out_channels": (128, lambda m: m.backbone.out_channels == 128),
     "rpn.anchor_sizes": (
-        [16, 32, 64, 128],
-        lambda m: m.rpn.anchor_generator.sizes == ((16,), (32,), (64,), (128,)),
+        [[16, 20], [32, 40], [64, 80], [128, 160]],
+        lambda m: (
+            m.rpn.anchor_generator.sizes == ((16, 20), (32, 40), (64, 80), (128, 160))
+        ),
     ),
     "rpn.aspect_ratios": (
         [1.0, 2.0],

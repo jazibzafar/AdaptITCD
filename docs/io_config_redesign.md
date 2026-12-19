@@ -5,7 +5,8 @@ proposed; where the code differs, the deviations listed here win.
 - Later schema changes (2026-12-19): the trainer is step-based (`max_steps`, `num_val_checks`
   replace `max_epochs`, `check_val_every_n_epoch`), `data` gained `effective_batch_size`
   (gradient accumulation), and the loader fills `data.batch_size` from `MICRO_BATCH` and
-  `optim.lr` from `TUNED_LR`. See `docs/hparam_search_design.md`; the schema below predates it.
+  `optim.lr` from `TUNED_LR`; `rpn.anchor_sizes` holds one tuple of sizes per FPN level. See
+  `docs/hparam_search_design.md`; the schema below predates it.
 - Step 0 (golden test): done.
 - Step 1 (config + components): done.
 - Step 2 (run IO): done.

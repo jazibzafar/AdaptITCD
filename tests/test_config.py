@@ -284,10 +284,16 @@ def test_llrd_num_layers_must_fit_the_backbone(tmp_path):
 
 def test_anchor_sizes_match_fpn_levels(tmp_path):
     data = merged()
-    data["model"]["rpn"] = {"anchor_sizes": [32, 64]}
-    assert "model.rpn.anchor_sizes: needs one size per FPN level (4)" in errors_of(
+    data["model"]["rpn"] = {"anchor_sizes": [[32], [64]]}
+    assert "model.rpn.anchor_sizes: needs one list of sizes per FPN level (4)" in (
+        errors_of(tmp_path, data)
+    )
+    data["model"]["rpn"] = {"anchor_sizes": [[16, 20], [32, 40], [64], [128, 160]]}
+    assert "every FPN level needs the same, non-zero number of sizes" in errors_of(
         tmp_path, data
     )
+    data["model"]["rpn"] = {"anchor_sizes": [16, 32, 64, 128]}  # old flat form
+    assert "model.rpn.anchor_sizes[0]: expected a list" in errors_of(tmp_path, data)
 
 
 def test_unknown_arch_and_arch_specific_keys(tmp_path):
