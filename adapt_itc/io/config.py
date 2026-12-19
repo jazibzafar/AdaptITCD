@@ -49,6 +49,19 @@ LORA_TARGETS = {
     "convnext_small": ("pwconv1", "pwconv2"),
 }
 
+# Training micro-batch per backbone (data.batch_size when a config doesn't set it): the largest
+# that fits an 11 GB card at 1024 px, fp16, on the densest tile, for every method. Gradient
+# accumulation fills it up to data.effective_batch_size. See docs/hparam_search_design.md.
+MICRO_BATCH = {
+    "resnet50": 2,
+    "swin_v2_b": 1,
+    "convnext_small": 2,
+}
+
+# Tuned optim.lr per (backbone, method), filled in by the LR search (docs/hparam_search_design.md).
+# Used when a config doesn't set optim.lr; a pair without an entry gets OptimCfg's default.
+TUNED_LR: dict[tuple[str, str], float] = {}
+
 FPN_LEVELS = 4  # every backbone returns 4 feature maps (strides 4-32); the FPN adds no pool level
 
 
@@ -85,11 +98,26 @@ class PathsCfg:
 @dataclass(frozen=True)
 class DataCfg:
     train_folds: tuple[int, ...]
+    # Micro-batch. If a config omits it, the loader fills MICRO_BATCH[backbone].
+    batch_size: int
     val_folds: tuple[int, ...] = (4,)
-    batch_size: int = 2
+    # Images per optimizer step: gradient accumulation of effective_batch_size / batch_size
+    # micro-batches.
+    effective_batch_size: int = 4
     num_workers: int = 8
 
+    @property
+    def accumulate_grad_batches(self) -> int:
+        return self.effective_batch_size // self.batch_size
+
     def __post_init__(self):
+        if self.batch_size < 1:
+            raise ConfigError(f"batch_size: must be >= 1, got {self.batch_size}")
+        if self.effective_batch_size % self.batch_size:
+            raise ConfigError(
+                f"effective_batch_size: {self.effective_batch_size} is not a multiple of "
+                f"batch_size {self.batch_size}"
+            )
         for name in ("train_folds", "val_folds"):
             folds = getattr(self, name)
             if not folds:
@@ -201,7 +229,7 @@ class AdaptationCfg:
 class OptimCfg:
     """AdamW. Its betas and eps are PyTorch's defaults (deliberately not configurable)."""
 
-    lr: float = 1e-4
+    lr: float = 1e-4  # if a config omits it, the loader fills TUNED_LR[(backbone, method)] if any
     weight_decay: float = 0.05
     warmup_frac: float = 0.1
 
@@ -216,15 +244,35 @@ class MonitorCfg:
 class TrainerCfg:
     accelerator: str = "gpu"
     devices: int = 1
-    max_epochs: int = 50
+    # Training length N in optimizer steps, whatever the split (warmup + cosine to max_steps).
+    # Provisional: ~50 epochs of folds 0-3 at effective batch 4, until the reference run measures N.
+    max_steps: int = 140_000
+    # Validations per run, about every max_steps / num_val_checks optimizer steps, so
+    # early-stopping patience means the same for any max_steps. The last training step is
+    # always validated (callbacks.ValidateAtMaxSteps).
+    num_val_checks: int = 10
     precision: str = "16-mixed"
-    check_val_every_n_epoch: int = 5
     log_every_n_steps: int = 100
     fast_dev_run: bool = False
     monitor: MonitorCfg = field(
         default_factory=MonitorCfg
     )  # best checkpoint + early stopping
     early_stopping_patience: int | None = 3  # in validation checks; None = off
+
+    @property
+    def val_every_n_steps(self) -> int:
+        return self.max_steps // self.num_val_checks
+
+    def __post_init__(self):
+        if self.num_val_checks < 1:
+            raise ConfigError(
+                f"num_val_checks: must be >= 1, got {self.num_val_checks}"
+            )
+        if self.max_steps < 1 or self.max_steps % self.num_val_checks:
+            raise ConfigError(
+                f"max_steps: {self.max_steps} must be a positive multiple of num_val_checks "
+                f"({self.num_val_checks})"
+            )
 
 
 @dataclass(frozen=True)
@@ -533,6 +581,13 @@ def _fill_dependent_defaults(data: dict) -> None:
         lora = adaptation.setdefault("lora", {})
         if isinstance(lora, dict) and "target_modules" not in lora:
             lora["target_modules"] = list(LORA_TARGETS[name])
+    section = data.get("data")
+    if isinstance(section, dict) and "batch_size" not in section:
+        section["batch_size"] = MICRO_BATCH[name]
+    method = adaptation.get("method") if isinstance(adaptation, dict) else None
+    optim = data.setdefault("optim", {})
+    if isinstance(optim, dict) and "lr" not in optim and (name, method) in TUNED_LR:
+        optim["lr"] = TUNED_LR[(name, method)]
 
 
 def build_config(data: Mapping, paths: Mapping) -> Config:

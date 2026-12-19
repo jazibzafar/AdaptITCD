@@ -334,6 +334,15 @@ To add an entry, copy the template:
   same value, otherwise the second one silently wins on load.
 - **Swin backbone weights appear under two prefixes.** `TorchvisionSwinV2Backbone.features` aliases
   `body.features`, so its state dict has both `...body.features.*` and `...features.*` keys.
+- **Lightning counts `val_check_interval` in micro-batches, `max_steps` in optimizer steps.** With
+  gradient accumulation, `train.py` multiplies the interval by the accumulation factor. Lightning
+  also takes an optimizer step on a partial accumulation at the end of every epoch, so the
+  scheduled validations fall slightly behind their optimizer steps and may miss `max_steps`.
+  `callbacks.ValidateAtMaxSteps` forces a validation on the last step (accepted drift otherwise).
+  `tests/test_step_schedule.py` guards it.
+- **Run length changed meaning on 2026-12-19:** runs train for `trainer.max_steps` optimizer
+  steps at an effective batch of 4 (accumulated), not `max_epochs` at batch 2. No run with the
+  current code had been trained before the change.
 - **Python environment:** use the conda env `dl4rest` (Python 3.14, torch 2.14, Lightning 2.6;
   since 2026-12-17). It replaces `ssl-forest` (Python 3.10, torch 2.4). Base anaconda is Python 3.9
   and cannot import the code. The same seed does **not** give the same numbers in both envs: Swin

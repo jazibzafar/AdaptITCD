@@ -42,3 +42,18 @@ class TrainingStatsCallback(Callback):
             "peak_vram_mb": self._peak_allocated / 1024**2 if self._cuda else None,
             "peak_reserved_mb": self._peak_reserved / 1024**2 if self._cuda else None,
         }
+
+
+class ValidateAtMaxSteps(Callback):
+    """Makes the last training step a validation step, so the final weights are always scored.
+
+    ``val_check_interval`` is counted in micro-batches, and Lightning also steps the optimizer on a
+    partial accumulation at each epoch end, so with accumulation the scheduled validations drift
+    off their optimizer steps and none may land on ``max_steps``. Setting ``should_stop`` here
+    (before Lightning decides whether to validate after this batch) forces one validation on the
+    batch that reaches ``max_steps``; if one was scheduled there anyway, it still runs only once.
+    """
+
+    def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
+        if trainer.max_steps > 0 and trainer.global_step >= trainer.max_steps:
+            trainer.should_stop = True

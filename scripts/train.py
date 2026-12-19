@@ -36,7 +36,7 @@ from lightning.pytorch.callbacks import (
 )
 from lightning.pytorch.loggers import TensorBoardLogger
 
-from adapt_itc.callbacks import TrainingStatsCallback
+from adapt_itc.callbacks import TrainingStatsCallback, ValidateAtMaxSteps
 from adapt_itc.datasets.constants import NUM_CLASSES
 from adapt_itc.datasets.datamodule import OAMTCDDataModule
 from adapt_itc.io import Config, RunDir, has_grid, load_sweep, save_model
@@ -125,7 +125,7 @@ def build_checkpoint_callback(
 
 
 def build_callbacks(trainer_cfg: TrainerCfg, ckpt_callback, stats_callback):
-    callbacks = [ckpt_callback]
+    callbacks = [ckpt_callback, ValidateAtMaxSteps()]
     if trainer_cfg.early_stopping_patience is not None:
         callbacks.append(
             EarlyStopping(
@@ -154,6 +154,7 @@ def select_test_weights(
         return path, {
             "checkpoint": "best",
             "epoch": ckpt["epoch"],
+            "step": ckpt["global_step"],
             "monitor": monitor,
             "best_val_score": float(ckpt_callback.best_model_score),
         }
@@ -162,6 +163,7 @@ def select_test_weights(
         "checkpoint": "final",
         "epoch": trainer.current_epoch
         - 1,  # after fit, current_epoch = epochs finished
+        "step": trainer.global_step,
         "monitor": monitor,
         "best_val_score": None,
     }
@@ -186,14 +188,22 @@ def run_one(cfg: Config, sweep: dict | None) -> None:
     engine = ENGINES[cfg.task](model, spec, cfg.model, cfg.optim, cfg.adaptation)
 
     t = cfg.trainer
+    accumulate = cfg.data.accumulate_grad_batches
     ckpt_callback = build_checkpoint_callback(t, run.ckpt_dir)
     stats_callback = TrainingStatsCallback()
     trainer = L.Trainer(
         accelerator=t.accelerator,
         devices=t.devices,
-        max_epochs=t.max_epochs,
+        max_steps=t.max_steps,  # optimizer steps
+        max_epochs=-1,
+        accumulate_grad_batches=accumulate,
         precision=t.precision,
-        check_val_every_n_epoch=t.check_val_every_n_epoch,
+        # Validation about every val_every_n_steps optimizer steps, counted over the whole run.
+        # Lightning counts this interval in micro-batches, hence the accumulation factor (the
+        # epoch-end partial accumulations make it drift slightly); ValidateAtMaxSteps adds the
+        # validation at the last step.
+        check_val_every_n_epoch=None,
+        val_check_interval=t.val_every_n_steps * accumulate,
         log_every_n_steps=t.log_every_n_steps,
         fast_dev_run=t.fast_dev_run,
         callbacks=build_callbacks(t, ckpt_callback, stats_callback),
@@ -205,7 +215,10 @@ def run_one(cfg: Config, sweep: dict | None) -> None:
     trainer.fit(engine, datamodule=datamodule)
 
     ckpt_path, selection = select_test_weights(ckpt_callback, trainer)
-    print(f"Testing the {selection['checkpoint']} weights (epoch {selection['epoch']})")
+    print(
+        f"Testing the {selection['checkpoint']} weights "
+        f"(step {selection['step']}, epoch {selection['epoch']})"
+    )
     logged = trainer.test(engine, datamodule=datamodule, ckpt_path=ckpt_path)[0]
     test_metrics = {name: logged[name] for name in engine.TEST_METRICS}
 

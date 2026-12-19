@@ -87,7 +87,13 @@ def config_files(tmp_path, data_root):
         yaml.safe_dump(
             {
                 "experiment": {"seed_tag": "s1", "group": "e2e"},
-                "data": {"train_folds": [0], "batch_size": 2, "num_workers": 0},
+                # 2 images: 2 micro-batches of 1, accumulated into 1 optimizer step per epoch
+                "data": {
+                    "train_folds": [0],
+                    "batch_size": 1,
+                    "effective_batch_size": 2,
+                    "num_workers": 0,
+                },
                 "model": {
                     "arch": "maskrcnn",
                     "img_size": SIZE,
@@ -97,8 +103,8 @@ def config_files(tmp_path, data_root):
                 "trainer": {
                     "accelerator": "cpu",
                     "precision": "32-true",
-                    "max_epochs": 2,
-                    "check_val_every_n_epoch": 1,
+                    "max_steps": 2,
+                    "num_val_checks": 2,
                     "log_every_n_steps": 1,
                 },
             }

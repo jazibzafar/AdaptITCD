@@ -60,6 +60,7 @@ def test_best_checkpoint_is_tested_and_no_last_ckpt_is_written(tmp_path):
     assert selection == {
         "checkpoint": "best",
         "epoch": 1,
+        "step": 4,  # 2 optimizer steps per epoch
         "monitor": MONITOR,
         "best_val_score": pytest.approx(0.5),
     }
@@ -73,6 +74,7 @@ def test_final_weights_are_tested_when_validation_never_ran(tmp_path):
     assert selection == {
         "checkpoint": "final",
         "epoch": len(VAL_SCORES) - 1,
+        "step": 2 * len(VAL_SCORES),
         "monitor": MONITOR,
         "best_val_score": None,
     }

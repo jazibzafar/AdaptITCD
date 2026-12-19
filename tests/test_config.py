@@ -10,7 +10,9 @@ from conftest import REPO_ROOT, make_cfg
 from adapt_itc.io.config import (
     ARCH_CONFIGS,
     LORA_TARGETS,
+    MICRO_BATCH,
     SEEDS,
+    TUNED_LR,
     Config,
     ConfigError,
     config_from_dict,
@@ -83,7 +85,9 @@ def test_repo_smoke_config_loads():
 
 def test_defaults_come_from_the_schema(tmp_path):
     cfg = load(tmp_path, MINIMAL)
-    assert cfg.optim.lr == 1e-4 and cfg.trainer.max_epochs == 50
+    assert cfg.optim.lr == 1e-4 and cfg.trainer.max_steps == 140_000
+    assert cfg.trainer.num_val_checks == 10 and cfg.trainer.val_every_n_steps == 14_000
+    assert cfg.data.effective_batch_size == 4
     assert cfg.model.roi_heads.detections_per_img == 200
     assert cfg.model.roi_heads.mask_threshold == 0.5
     assert cfg.adaptation.llrd_num_layers == 6
@@ -108,10 +112,10 @@ def test_no_get_on_config(tmp_path):
 
 def test_unknown_keys_are_errors_with_hints(tmp_path):
     msg = errors_of(
-        tmp_path, merged({"optim": {"lrr": 1e-3}}, {"trainer": {"max_epoch": 3}})
+        tmp_path, merged({"optim": {"lrr": 1e-3}}, {"trainer": {"max_step": 3}})
     )
     assert "optim.lrr: unknown key (did you mean 'lr'?)" in msg
-    assert "trainer.max_epoch: unknown key (did you mean 'max_epochs'?)" in msg
+    assert "trainer.max_step: unknown key (did you mean 'max_steps'?)" in msg
 
 
 def test_type_checks_and_coercion(tmp_path):
@@ -119,9 +123,9 @@ def test_type_checks_and_coercion(tmp_path):
     assert cfg.optim.lr == 1e-3 and isinstance(cfg.optim.weight_decay, float)
     msg = errors_of(
         tmp_path,
-        merged({"trainer": {"max_epochs": "ten", "fast_dev_run": 1, "precision": 32}}),
+        merged({"trainer": {"max_steps": "ten", "fast_dev_run": 1, "precision": 32}}),
     )
-    assert "trainer.max_epochs: expected an integer" in msg
+    assert "trainer.max_steps: expected an integer" in msg
     assert "trainer.fast_dev_run: expected true/false" in msg  # no int -> bool
     assert "trainer.precision: expected a string" in msg
 
@@ -161,6 +165,59 @@ def test_name_seed_and_task(tmp_path):
     assert cfg.experiment.seed == SEEDS["s2"]
     assert cfg.task == "instance_seg"
     assert cfg.weights_file is None
+
+
+def test_micro_batch_follows_the_backbone_unless_set(tmp_path):
+    cfg = load(tmp_path, MINIMAL)
+    assert cfg.data.batch_size == MICRO_BATCH["resnet50"]
+    assert cfg.data.accumulate_grad_batches == 4 // MICRO_BATCH["resnet50"]
+    swin = merged({"model": {"backbone": {"name": "swin_v2_b", "weights": None}}})
+    cfg = load(tmp_path, swin)
+    assert (cfg.data.batch_size, cfg.data.accumulate_grad_batches) == (1, 4)
+    own = load(tmp_path, merged({"data": {"batch_size": 4}}))
+    assert (own.data.batch_size, own.data.accumulate_grad_batches) == (4, 1)
+    # the resolved value is saved, so a run's config.yaml keeps it
+    assert to_dict(cfg)["data"]["batch_size"] == 1
+
+
+def test_sweep_fills_the_micro_batch_per_combination(tmp_path):
+    sweep = {
+        **MINIMAL,
+        "grid": {
+            "model.backbone": [
+                {"name": "resnet50", "weights": None},
+                {"name": "swin_v2_b", "weights": None},
+            ]
+        },
+    }
+    cfgs = load_sweep(
+        write(tmp_path, "p.yaml", PATHS), write(tmp_path, "s.yaml", sweep)
+    )
+    assert [c.data.batch_size for c in cfgs] == [2, 1]
+
+
+def test_effective_batch_must_be_a_multiple_of_the_micro_batch(tmp_path):
+    msg = errors_of(tmp_path, merged({"data": {"batch_size": 3}}))
+    assert "effective_batch_size: 4 is not a multiple of batch_size 3" in msg
+
+
+def test_tuned_lr_fills_optim_lr_unless_set(tmp_path, monkeypatch):
+    assert load(tmp_path, MINIMAL).optim.lr == 1e-4  # untuned pair: OptimCfg's default
+    monkeypatch.setitem(TUNED_LR, ("resnet50", "full"), 3e-4)
+    assert load(tmp_path, MINIMAL).optim.lr == 3e-4
+    frozen = merged({"adaptation": {"method": "frozen"}})
+    # the table is per (backbone, method)
+    assert load(tmp_path, frozen).optim.lr == 1e-4
+    assert load(tmp_path, merged({"optim": {"lr": 5e-5}})).optim.lr == 5e-5
+
+
+def test_max_steps_is_a_multiple_of_num_val_checks(tmp_path):
+    cfg = load(tmp_path, merged({"trainer": {"max_steps": 900, "num_val_checks": 9}}))
+    assert cfg.trainer.val_every_n_steps == 100
+    msg = errors_of(
+        tmp_path, merged({"trainer": {"max_steps": 1000, "num_val_checks": 3}})
+    )
+    assert "max_steps: 1000 must be a positive multiple of num_val_checks (3)" in msg
 
 
 def test_lora_targets_follow_the_backbone_unless_set(tmp_path):
@@ -361,7 +418,8 @@ def test_tables_match_the_code():
     from adapt_itc.models.backbones.registry import BACKBONES
     from adapt_itc.training.engines import ENGINES
 
-    assert set(LORA_TARGETS) == set(BACKBONES)
+    assert set(LORA_TARGETS) == set(BACKBONES) == set(MICRO_BATCH)
+    assert {backbone for backbone, _ in TUNED_LR} <= set(BACKBONES)
     assert set(ARCH_CONFIGS) == set(ARCHS)
     assert {c.TASK for c in ARCH_CONFIGS.values()} <= set(ENGINES)
 
